@@ -30,6 +30,11 @@ DESCRIPTIONS = {
     "A guided, parked first-time enrollment that captures Not Ready To Drive, Ready To Drive, and returned-NRTD traffic. " +
     "It learns the harness roles by consensus and saves a local research profile without transmitting CAN or changing ECU/panda state."
   ),
+  'diagnostic_archive': tr_noop(
+    "Preserves loggerd data and system logs in /data/diagnostics. Archiving pauses before storage becomes unsafe. " +
+    "While enabled, a read-only download page is available to private-network devices at http://&lt;comma-ip&gt;:8089. " +
+    "Logs and video may contain sensitive data."
+  ),
 }
 
 
@@ -94,6 +99,12 @@ class DeveloperLayout(Widget):
       callback=self._on_alpha_long_enabled,
       enabled=lambda: not ui_state.engaged,
     )
+    self._diagnostic_archive_toggle = toggle_item(
+      lambda: tr("Persistent Diagnostic Archive"),
+      description=lambda: tr(self._params.get("DiagnosticArchiveStatus") or DESCRIPTIONS["diagnostic_archive"]),
+      initial_state=self._params.get_bool("DiagnosticArchiveEnabled"),
+      callback=self._on_diagnostic_archive,
+    )
 
     self._ui_debug_toggle = toggle_item(
       lambda: tr("UI Debug Mode"),
@@ -112,6 +123,7 @@ class DeveloperLayout(Widget):
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._alpha_long_toggle,
+      self._diagnostic_archive_toggle,
       self._ui_debug_toggle,
     ], line_separator=True, spacing=0)
 
@@ -173,9 +185,16 @@ class DeveloperLayout(Widget):
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
+      ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
       ("ShowDebugInfo", self._ui_debug_toggle),
     ):
       item.action_item.set_state(self._params.get_bool(key))
+
+  def _on_diagnostic_archive(self, state: bool):
+    self._params.put_bool("DiagnosticArchiveEnabled", state, block=True)
+    if not state:
+      self._params.remove("DiagnosticArchiveStatus")
+      self._params.remove("DiagnosticArchiveUrl")
 
   def _on_enable_ui_debug(self, state: bool):
     self._params.put_bool("ShowDebugInfo", state, block=True)
