@@ -18,5 +18,5 @@ Experimental TSS3 signing/actuation research. Validate on the car before use.
 ## Related
 
 `op-dev` is the same work on a comma development build of openpilot; `zoom`
-carries it on the zoompilot (sunnypilot) base; `frog` / `iq` / `star` / `sun`
-are other fork ports.
+carries it on the zoompilot (sunnypilot) base; `frog` / `iq` / `sun` are other
+fork ports.
