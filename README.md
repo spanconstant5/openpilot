@@ -16,4 +16,4 @@ Experimental research build for TSS3 Corolla work. Not for general use.
 ## Related
 
 The same Toyota TSS3 Corolla signer work also lives on `op-dev` (stock
-openpilot), `zoom` (zoompilot), and the `frog` / `star` / `sun` forks.
+openpilot), `zoom` (zoompilot), and the `frog` / `sun` forks.
