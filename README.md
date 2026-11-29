@@ -1,7 +1,7 @@
-# ZoomPilot `op-dev` — openpilot-dev Corolla TSS3 integration
+# `op-dev` — Toyota TSS3 Corolla signer integration on openpilot
 
 The Toyota TSS3 Corolla oracle/signer integration tracked against current
-(development) openpilot and the packaged opendbc source.
+(development) commaai/openpilot and the packaged opendbc source.
 
 Based on commaai/openpilot (development).
 
@@ -22,5 +22,5 @@ relying on it.
 
 ## Related
 
-`zoom` is the main Corolla TSS3 integration branch; `op` is the openpilot-tracking
-sibling.
+The same work also lives on `zoom` (zoompilot base) and is ported to the `frog`
+/ `iq` / `star` / `sun` forks. `op` is the openpilot-tracking sibling.
