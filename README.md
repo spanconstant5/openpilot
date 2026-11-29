@@ -24,4 +24,4 @@ relying on it.
 ## Related
 
 `op` is the same work on stock release openpilot; `zoom` carries it on the
-zoompilot (sunnypilot) base; `frog` / `iq` / `star` / `sun` are other fork ports.
+zoompilot (sunnypilot) base; `frog` / `iq` / `sun` are other fork ports.
