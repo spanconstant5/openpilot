@@ -3,8 +3,9 @@
 
 The wizard deliberately separates observation from control. It records three
 operator-labelled, parked vehicle states, resolves the physical harness roles by
-consensus, and writes a local profile for later authorized research. It never sends
-CAN, changes panda safety/routing, unlocks an ECU, dumps memory, or loads a signer.
+consensus, and writes a local profile for later authorized research. It temporarily
+uses Panda noOutput and relay separation, but never transmits CAN, unlocks an ECU,
+dumps memory, loads a signer, or selects a control-message route.
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from openpilot.selfdrive.car import signer_start
 SETUP_SCHEMA = "signer-setup-state-v1"
 PROFILE_SCHEMA = "signer-setup-profile-v1"
 DEFAULT_ROOT = Path("/data/signer-setup")
+TOPOLOGY_PROFILE_HINT = "toyota_tss3"
 STAGES = ("nrtd", "ready", "return_nrtd")
 EXPECTED_WAIT_STAGE = {"nrtd": "await_nrtd", "ready": "await_ready", "return_nrtd": "await_return_nrtd"}
 MIN_FREE_BYTES = 4 * 1024**3
@@ -82,6 +84,8 @@ def begin_setup(root: Path = DEFAULT_ROOT, *, replace_existing: bool = False) ->
     "instruction": "Park safely. Put the vehicle in Not Ready To Drive mode, keep openpilot disengaged, " +
                    "then return here and tap CAPTURE NRTD.",
     "captures": {},
+    "topology_profile_hint": TOPOLOGY_PROFILE_HINT,
+    "passive_intercept": True,
     "done": False,
     "error": False,
   })
@@ -92,6 +96,16 @@ def _validate_snapshot(snapshot: dict[str, Any]) -> None:
     raise RuntimeError("Capture refused because the vehicle is moving. Park before continuing.")
   if snapshot.get("openpilot_enabled"):
     raise RuntimeError("Capture refused because openpilot is engaged. Disengage before continuing.")
+
+
+def _validate_passive_intercept_snapshot(snapshot: dict[str, Any]) -> None:
+  if not snapshot.get("panda_states_seen"):
+    raise RuntimeError("Capture refused because Panda safety state is unavailable.")
+  modes = snapshot.get("panda_safety_modes", [])
+  if not modes or any(mode != "noOutput" for mode in modes):
+    raise RuntimeError(f"Capture refused because Panda is not in noOutput safety mode: {modes}.")
+  if any(snapshot.get("panda_controls_allowed", [])):
+    raise RuntimeError("Capture refused because Panda reports controls allowed.")
 
 
 class _ParkedCaptureGuard:
@@ -115,12 +129,18 @@ class _ParkedCaptureGuard:
       "standstill": bool(self.sm["carState"].standstill) if self.sm.seen["carState"] else None,
       "v_ego_mps": round(float(self.sm["carState"].vEgo), 3) if self.sm.seen["carState"] else None,
       "openpilot_enabled": bool(self.sm["selfdriveState"].enabled) if self.sm.seen["selfdriveState"] else None,
+      "panda_states_seen": bool(self.sm.seen["pandaStates"]),
+      "panda_safety_modes": [str(p.safetyModel) for p in pandas],
+      "panda_controls_allowed": [bool(p.controlsAllowed) for p in pandas],
     }
     _validate_snapshot(snapshot)
     return snapshot
 
   def check(self) -> None:
     self.snapshot()
+
+  def check_passive_intercept(self) -> None:
+    _validate_passive_intercept_snapshot(self.snapshot())
 
 
 def _state_snapshot(timeout: float = 2.0) -> dict[str, Any]:
@@ -196,7 +216,7 @@ def _topology_consensus(reports: dict[str, dict[str, Any]]) -> dict[str, Any]:
     "conflicts": conflicts,
     "automatic_control_routing": False,
     "routing_note": (
-      "The mapping is saved for offline analysis only. This test branch never changes panda safety or control-message routing automatically."
+      "The mapping is saved for offline analysis only. It never selects a control safety policy or message route automatically."
     ),
   }
 
@@ -354,7 +374,7 @@ def _write_final_package(root: Path, state: dict[str, Any]) -> tuple[Path, dict[
     f"- Chassis bus: `{profile['topology_consensus']['selected_chassis_bus']}`",
     f"- Camera/FRC bus: `{profile['topology_consensus']['selected_camera_bus']}`",
     f"- State contrast observed: `{profile['state_differential']['state_contrast_observed']}`", "",
-    "This is a locally reusable evidence profile, not a functional signer. It does not change panda safety or control routing.", "",
+    "This is a locally reusable evidence profile, not a functional signer. It does not select control safety or routing.", "",
     f"Authorized active follow-on reference: {TSK_DUMPER_URL}", "",
   ]
   (session_dir / "HANDOFF.md").write_text("\n".join(handoff), encoding="utf-8")
@@ -389,6 +409,8 @@ def _validate_stage_report(report: dict[str, Any], requested_duration: float) ->
   captured = float(capture.get("capture_seconds", 0.0))
   if captured < requested_duration * 0.9:
     raise RuntimeError(f"Capture ended after {captured:.1f}s; at least {requested_duration * 0.9:.1f}s is required. Repeat this stage.")
+  if report.get("passive_intercept", {}).get("requested") and report.get("topology", {}).get("status") == "bridged_or_mirrored":
+    raise RuntimeError("The passive relay separation did not take effect; CAN0 and CAN2 remained mirrored. Do not use this capture.")
 
 
 def capture_stage(stage: str, root: Path = DEFAULT_ROOT, duration: float = 60.0,
@@ -405,24 +427,38 @@ def capture_stage(stage: str, root: Path = DEFAULT_ROOT, duration: float = 60.0,
   except RuntimeError:
     raise
   except Exception as exc:
-    snapshot = {"snapshot_error": f"{type(exc).__name__}: {exc}"}
-    guard = None
+    raise RuntimeError(f"Capture refused because the parked/engagement guard is unavailable: {type(exc).__name__}: {exc}") from exc
   state.update(stage=f"capturing_{stage}", progress={"nrtd": 15, "ready": 45, "return_nrtd": 75}[stage],
                title=f"Capturing {stage.replace('_', ' ').upper()}",
-               instruction="Stay parked, keep openpilot disengaged, and leave the vehicle in the selected mode.",
+               instruction="Stay parked and disengaged. Stock camera/FRC assistance is temporarily isolated during this receive-only capture.",
                done=False, error=False, pid=os.getpid())
   _write_state(root, state)
   session_dir = Path(state["session_dir"])
   stage_root = session_dir / "captures" / stage
-  archive, report = signer_start.collect_live(duration, wait_timeout, stage_root,
-                                               capture_guard=guard.check if guard is not None else None)
+  from openpilot.common.params import Params
+  relay_params = Params()
+  relay_params.put_bool("SignerSetupRelayOpen", True, block=True)
+  try:
+    # pandad polls at 10 Hz. Give it time to set and verify NO_OUTPUT before
+    # driving the relay, then re-check the parked/disengaged guard.
+    time.sleep(1.0)
+    relay_snapshot = guard.snapshot()
+    _validate_passive_intercept_snapshot(relay_snapshot)
+    archive, report = signer_start.collect_live(
+      duration, min(wait_timeout, 10.0), stage_root,
+      capture_guard=guard.check_passive_intercept,
+      topology_profile_hint=str(state.get("topology_profile_hint") or TOPOLOGY_PROFILE_HINT),
+      passive_intercept=True,
+    )
+  finally:
+    relay_params.remove("SignerSetupRelayOpen")
   _validate_stage_report(report, duration)
   run_dir, _ = _stage_result(stage_root)
   archive.unlink(missing_ok=True)
   state = read_state(root) or state
   state["captures"][stage] = {
     "operator_asserted_mode": "Not Ready To Drive" if stage != "ready" else "Ready To Drive",
-    "snapshot": snapshot,
+    "snapshot": {"before_relay_request": snapshot, "after_relay_request": relay_snapshot},
     "archive": None,
     "run_dir": str(run_dir),
     "topology": report["topology"],
@@ -460,8 +496,8 @@ def main() -> int:
   args = parser.parse_args()
   if args.begin == bool(args.capture_stage):
     parser.error("choose exactly one of --begin or --capture-stage")
-  if not 10.0 <= args.duration <= 300.0:
-    parser.error("--duration must be between 10 and 300 seconds")
+  if not 10.0 <= args.duration <= 60.0:
+    parser.error("--duration must be between 10 and 60 seconds")
   signal.signal(signal.SIGINT, signer_start._request_stop)
   signal.signal(signal.SIGTERM, signer_start._request_stop)
   try:

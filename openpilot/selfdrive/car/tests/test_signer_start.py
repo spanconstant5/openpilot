@@ -56,6 +56,14 @@ def test_unknown_brand_requires_profile() -> None:
   assert result["profile"] is None
 
 
+def test_operator_selected_tss3_profile_can_classify_unrecognized_test_car() -> None:
+  result = analyze_topology(inventory(CHASSIS, CAMERA), "mock", profile_hint="toyota_tss3")
+  assert result["gate"] == "PASS"
+  assert result["status"] == "resolved_standard"
+  assert result["profile"] == "toyota_tss3"
+  assert result["profile_source"] == "operator_selected_test_profile"
+
+
 def test_receipt_buses_cannot_win_topology() -> None:
   data = inventory(CHASSIS, CAMERA)
   data[128] = {address: stats(10000) for address in CAMERA + CHASSIS}
@@ -127,6 +135,19 @@ def test_tss3_control_request_on_both_sides_blocks_port_readiness() -> None:
   assert report["tss3_vehicle_analysis"]["control_request_0x08a"]["multiple_physical_sides"]
   assert report["readiness"]["status"] == "MORE_DATA_REQUIRED"
   assert any("0x08A appears on both" in item for item in report["recommended_next_capture"])
+
+
+def test_passive_intercept_report_keeps_mock_identity_blocked_but_resolves_topology() -> None:
+  vehicle = {"available": True, "brand": "mock", "car_fingerprint": "MOCK", "fuzzy_fingerprint": False}
+  report = build_report(
+    inventory(CHASSIS, CAMERA), 60.0, 1000, vehicle, [], {}, [],
+    topology_profile_hint="toyota_tss3", passive_intercept=True,
+  )
+  assert report["topology"]["gate"] == "PASS"
+  assert report["tss3_vehicle_analysis"]["candidate"]
+  assert report["passive_intercept"]["panda_safety_mode"] == "noOutput"
+  assert not report["passive_intercept"]["host_can_transmission_allowed"]
+  assert report["readiness"]["status"] == "MORE_DATA_REQUIRED"
 
 
 def test_calvin_span_comparison_reports_covered_missing_and_deferred_work() -> None:

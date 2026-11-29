@@ -18,11 +18,14 @@ of its `toyota_tss3_oracle` code.
   standard tici and comma 4/mici, plus a parked-only onroad prompt banner.
 - `signer_setup_launcher.py` — the button-facing state/action API and process
   launch.
+- A discovery-only `pandad` relay request that verifies Panda `noOutput` before
+  temporarily separating CAN0/CAN2, then releases the override automatically.
 
 ## Running it — three parked captures
 
 Open **Settings → Developer → First-Time Signer Setup**, then run all three
-stages. Each capture is passive and takes about 60 seconds; the car stays parked
+stages. Each capture is receive-only and takes about 60 seconds. It temporarily
+isolates stock camera/FRC assistance, so the car must remain physically parked
 and openpilot disengaged throughout.
 
 **1. Initial NRTD**
@@ -52,16 +55,21 @@ prompted. The result is saved to `/data` as an evidence profile
 
 ## Topology behaviour
 
-It works regardless of harness topology: it captures and classifies ANY bus
-orientation (standard / reversed / unresolved) without hard-coding one. It does
-NOT adapt to it — `automatic_control_routing = False`; a reversed or nonstandard
-mapping is saved for offline analysis only and never changes panda safety or
-control routing.
+For the known Toyota TSS3 harness, it can classify either supported CAN0/CAN2
+orientation (standard or reversed) before openpilot has fingerprinted the car.
+The selected TSS3 marker profile is explicitly recorded as an operator test
+hint, not inferred identity. It does NOT adapt driving behavior to the result —
+`automatic_control_routing = False`; the mapping is saved for offline analysis
+and never selects a control safety policy or message route.
 
 ## Safety invariants (preserved)
 
 - No CAN transmission or ECU diagnostic/write in the setup or start modules.
-- Never captures while moving (> 0.3 m/s) or while openpilot is engaged.
+- Rejects observed speed above 0.3 m/s or openpilot engagement. While CP remains
+  `MOCK`, that speed signal cannot prove the car is stationary, so physical
+  parking is a mandatory operator precondition.
+- Verifies `noOutput` and `controlsAllowed=false` before and throughout relay
+  separation; rejects a capture if the buses remain mirrored.
 - `functional_signer_ready` stays false — this branch does not create, inject,
   or load a functional signer.
 

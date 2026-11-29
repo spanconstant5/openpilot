@@ -3,8 +3,8 @@ import zipfile
 from pathlib import Path
 
 from openpilot.selfdrive.car.signer_setup import (
-  PROFILE_SCHEMA, _identity_consensus, _state_differential, _topology_consensus, _validate_snapshot, _validate_stage_report,
-  _write_final_package, begin_setup, build_profile, read_state,
+  PROFILE_SCHEMA, _identity_consensus, _state_differential, _topology_consensus, _validate_passive_intercept_snapshot,
+  _validate_snapshot, _validate_stage_report, _write_final_package, begin_setup, build_profile, read_state,
 )
 
 
@@ -169,9 +169,36 @@ def test_capture_validation_rejects_empty_short_cancelled_and_moving() -> None:
     except RuntimeError:
       pass
   _validate_stage_report({"capture": {"capture_seconds": 59, "frame_count": 10, "cancelled": False}}, 60)
+  try:
+    _validate_stage_report({
+      "capture": {"capture_seconds": 60, "frame_count": 10, "cancelled": False},
+      "passive_intercept": {"requested": True},
+      "topology": {"status": "bridged_or_mirrored"},
+    }, 60)
+    raise AssertionError("mirrored passive-intercept capture accepted")
+  except RuntimeError:
+    pass
   for snapshot in ({"v_ego_mps": 0.31}, {"openpilot_enabled": True}):
     try:
       _validate_snapshot(snapshot)
       raise AssertionError("unsafe snapshot accepted")
+    except RuntimeError:
+      pass
+
+
+def test_passive_intercept_requires_verified_no_output() -> None:
+  _validate_passive_intercept_snapshot({
+    "panda_states_seen": True,
+    "panda_safety_modes": ["noOutput"],
+    "panda_controls_allowed": [False],
+  })
+  for snapshot in (
+    {"panda_states_seen": False},
+    {"panda_states_seen": True, "panda_safety_modes": ["toyota"], "panda_controls_allowed": [False]},
+    {"panda_states_seen": True, "panda_safety_modes": ["noOutput"], "panda_controls_allowed": [True]},
+  ):
+    try:
+      _validate_passive_intercept_snapshot(snapshot)
+      raise AssertionError("unsafe Panda state accepted")
     except RuntimeError:
       pass

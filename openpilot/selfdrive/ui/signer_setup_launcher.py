@@ -111,7 +111,10 @@ def action_prompt() -> tuple[str, str]:
                     "then begin the 60-second capture."),
     "await_return_nrtd": ("Capture returned NRTD", "Confirm the vehicle has returned to NRTD and remains parked, then begin the final 60-second capture."),
   }
-  return prompts.get(stage, ("Setup is running", status_instruction()))
+  title, prompt = prompts.get(stage, ("Setup is running", status_instruction()))
+  if stage in prompts:
+    prompt += " Stock camera/FRC assistance will be temporarily isolated; do not drive or move the vehicle."
+  return title, prompt
 
 
 def run_action(duration: int = 60, wait_timeout: int = 180) -> tuple[bool, str]:

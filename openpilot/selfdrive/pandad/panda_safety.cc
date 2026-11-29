@@ -3,6 +3,19 @@
 #include "common/swaglog.h"
 
 void PandaSafety::configureSafetyMode(bool is_onroad) {
+  // The parked signer setup owns the relay temporarily and always uses NO_OUTPUT.
+  // Do not replace it with a car safety mode while the capture is active.
+  if (params_.getBool("SignerSetupRelayOpen")) {
+    signer_setup_active_ = true;
+    return;
+  }
+  if (signer_setup_active_) {
+    // The relay owner restored NO_OUTPUT first. Force normal safety selection
+    // to run again instead of trusting the pre-capture cached state.
+    initialized_ = false;
+    safety_configured_ = false;
+    signer_setup_active_ = false;
+  }
   if (is_onroad && !safety_configured_) {
     updateMultiplexingMode();
 

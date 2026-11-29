@@ -19,15 +19,17 @@
 ## Safety invariants to preserve
 
 1. No CAN transmission or ECU diagnostic/write operation in the setup or Start modules.
-2. Never capture while observed speed exceeds 0.3 m/s or openpilot is enabled.
+2. Never capture while observed speed exceeds 0.3 m/s or openpilot is enabled. When CP is `MOCK`, observed speed cannot prove the car is stationary, so physical parking remains an operator precondition.
 3. Operator labels NRTD/READY; generic traffic is evidence, not independent proof of vehicle mode.
-4. Reversed topology may be saved for analysis but never changes panda safety or control routing automatically.
+4. Reversed topology may be saved for analysis but never selects a driving safety policy or control route automatically; the fixed discovery-only noOutput/relay sequence is the sole exception.
 5. `functional_signer_ready` remains false until a separately reviewed vehicle-specific implementation exists.
 6. Active dumper instructions are a handoff reference, not code executed by this branch.
 7. Never advance a stage after a zero-frame, interrupted, or shorter-than-90%-duration capture.
 8. Completion requires repeated-NRTD Jaccard stability of at least 0.8 and at least five READY-only/rate evidence frames.
 9. Only bus-role pairs `(chassis=0, camera=2)` and `(chassis=2, camera=0)` may pass the topology gate.
 10. The parked setup banner must not cover a selfdrive alert and remains hidden until standstill is positively observed.
+11. `SignerSetupRelayOpen` is only a parked discovery mechanism: `pandad` must set and verify Panda `noOutput` before relay separation, reject engagement/faults, enforce its 75-second timeout, release the forced separation on every exit, and rerun normal safety selection afterward.
+12. An operator-selected `toyota_tss3` topology profile may classify physical sides while identity remains `MOCK`; it must never be presented as a fingerprint or permission to control the car.
 
 ## 2026-11-28 audit corrections
 
@@ -41,6 +43,12 @@
 - Added stale no-PID launcher recovery and suppressed the onroad banner when car state/standstill is unknown or any selfdrive alert is active.
 - Starting a second session cannot silently orphan an in-progress one; only the launcher's explicit stale-session recovery may replace it.
 - Regression coverage now includes transient READY frames, unstable NRTD repeats, unsupported/weak topology, late/conflicting identity, invalid captures, unsafe snapshots, and stale launcher state.
+
+## 2026-11-29 mirrored-capture correction
+
+The first unmodified 2023 Corolla package produced three valid 60-second captures but remained `MOCK/noOutput`. Panda therefore kept its relay bridged: CAN0 and CAN2 had 100% ID overlap and frame-count similarity, including identical `0x08A`, `0x081`, and `0x00F` counts. This could not resolve physical sides.
+
+The correction uses Panda's existing relay-drive control through `pandad`; it does not modify Panda firmware or use `allOutput`. `pandad` forces and verifies `noOutput`, temporarily separates the buses, releases that override automatically, and reruns normal safety selection. The setup capture supplies an explicit `toyota_tss3` marker-profile hint so topology can be analyzed before exact fingerprinting. Identity, firmware, EPS evidence, repeated-NRTD, and READY-contrast gates remain unchanged.
 
 ## Review/test focus
 

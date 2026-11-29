@@ -166,7 +166,8 @@ def _marker_evidence(ids: set[int], markers: dict[int, str]) -> list[dict[str, s
   return [{"address": f"0x{address:03X}", "name": markers[address]} for address in sorted(ids & markers.keys())]
 
 
-def analyze_topology(inventory: dict[int, dict[int, MessageStats]] | dict[str, Any], brand: str = "") -> dict[str, Any]:
+def analyze_topology(inventory: dict[int, dict[int, MessageStats]] | dict[str, Any], brand: str = "",
+                     profile_hint: str | None = None) -> dict[str, Any]:
   """Classify physical bus 0/2 conservatively and expose all evidence."""
   buses: dict[int, set[int]] = {}
   counts: dict[int, int] = {}
@@ -186,6 +187,11 @@ def analyze_topology(inventory: dict[int, dict[int, MessageStats]] | dict[str, A
   overlap = len(ids0 & ids2) / len(union) if union else 0.0
   count_similarity = min(counts.get(0, 0), counts.get(2, 0)) / max(counts.get(0, 0), counts.get(2, 0), 1)
   profile_name, profile = _profile_for_brand(brand)
+  profile_source = "vehicle_brand" if profile is not None else None
+  if profile is None and profile_hint in TOPOLOGY_PROFILES:
+    profile_name = profile_hint
+    profile = TOPOLOGY_PROFILES[profile_hint]
+    profile_source = "operator_selected_test_profile"
   evidence = [
     f"bus 0: {len(ids0)} unique IDs / {counts.get(0, 0)} frames",
     f"bus 2: {len(ids2)} unique IDs / {counts.get(2, 0)} frames",
@@ -241,6 +247,7 @@ def analyze_topology(inventory: dict[int, dict[int, MessageStats]] | dict[str, A
     "status": status,
     "confidence": confidence,
     "profile": profile_name,
+    "profile_source": profile_source,
     "profile_brand": brand or None,
     "topology_resolved": status.startswith("resolved_"),
     "observed_chassis_bus": chassis_bus,
@@ -503,11 +510,11 @@ def tss3_vehicle_analysis(inventory: dict[int, dict[int, MessageStats]], capture
   diagnostic_request = _address_observations(inventory, 0x7A1, capture_seconds)
   diagnostic_response = _address_observations(inventory, 0x7A9, capture_seconds)
   control_buses = [item["bus"] for item in control_request]
-  candidate = brand in {"toyota", "lexus"} and (bool(control_request) or topology.get("profile") == "toyota_tss3")
+  candidate = topology.get("profile") == "toyota_tss3" and (brand in {"toyota", "lexus"} or bool(control_request))
   return {
     "candidate": candidate,
     "candidate_reason": (
-      "Toyota/Lexus identity with TSS3 marker traffic."
+      "Toyota/Lexus identity or an operator-selected TSS3 test profile with matching marker traffic."
       if candidate else "This capture does not yet establish a Toyota/Lexus TSS3 target."
     ),
     "control_request_0x08a": {
@@ -545,8 +552,9 @@ def _capture_recommendations(topology: dict[str, Any], vehicle: dict[str, Any], 
 
 def build_report(inventory: dict[int, dict[int, MessageStats]], capture_seconds: float, frame_count: int,
                  vehicle: dict[str, Any], firmware: list[dict[str, Any]], metadata: dict[str, Any],
-                 log_references: list[dict[str, Any]], cancelled: bool = False) -> dict[str, Any]:
-  topology = analyze_topology(inventory, str(vehicle.get("brand", "")))
+                 log_references: list[dict[str, Any]], cancelled: bool = False,
+                 topology_profile_hint: str | None = None, passive_intercept: bool = False) -> dict[str, Any]:
+  topology = analyze_topology(inventory, str(vehicle.get("brand", "")), topology_profile_hint)
   enrollment = vehicle_enrollment(vehicle, firmware)
   tss3 = tss3_vehicle_analysis(inventory, capture_seconds, vehicle, topology)
   bus_inventory = {
@@ -590,6 +598,12 @@ def build_report(inventory: dict[int, dict[int, MessageStats]], capture_seconds:
     "tss3_vehicle_analysis": tss3,
     "capture": {"capture_seconds": round(capture_seconds, 3), "frame_count": frame_count, "cancelled": cancelled,
                 "raw_file": "can_capture.jsonl", "buses": bus_inventory},
+    "passive_intercept": {
+      "requested": passive_intercept,
+      "panda_safety_mode": "noOutput" if passive_intercept else None,
+      "host_can_transmission_allowed": False if passive_intercept else None,
+      "automatic_restore_seconds": 75 if passive_intercept else None,
+    },
     "vehicle": vehicle,
     "firmware_inventory": firmware,
     "signer_relevant_traffic": signer_traffic,
@@ -611,7 +625,10 @@ def build_report(inventory: dict[int, dict[int, MessageStats]], capture_seconds:
       "RAM addresses, code caves, or executable injection targets",
       "write/download/routine-control capability tests",
     ],
-    "safety_boundary": "Passive receive and existing openpilot metadata only; no CAN transmission or ECU state change.",
+    "safety_boundary": (
+      "Passive CAN receive with temporary parked relay separation under Panda noOutput; no CAN transmission, diagnostics, or ECU state change."
+      if passive_intercept else "Passive receive and existing openpilot metadata only; no CAN transmission or ECU state change."
+    ),
   }
 
 
@@ -751,7 +768,8 @@ def _write_package(run_dir: Path, report: dict[str, Any], raw_params: dict[str, 
 
 
 def collect_live(duration: float, wait_timeout: float, output_root: Path,
-                 capture_guard: Callable[[], None] | None = None) -> tuple[Path, dict[str, Any]]:
+                 capture_guard: Callable[[], None] | None = None, topology_profile_hint: str | None = None,
+                 passive_intercept: bool = False) -> tuple[Path, dict[str, Any]]:
   import openpilot.cereal.messaging as messaging
   from openpilot.common.params import Params
 
@@ -769,6 +787,8 @@ def collect_live(duration: float, wait_timeout: float, output_root: Path,
   run_dir.mkdir(parents=True, exist_ok=False)
   metadata = {
     "platform": platform.platform(), "python": sys.version,
+    "topology_profile_hint": topology_profile_hint,
+    "passive_intercept_requested": passive_intercept,
     **{key: _safe_param(params, key) for key in
        ("GitCommit", "GitBranch", "Version", "DongleId", "HardwareSerial", "PandaSignatures", "PandaFirmware")},
   }
@@ -819,7 +839,8 @@ def collect_live(duration: float, wait_timeout: float, output_root: Path,
   _emit_status(output_root, "analyzing", "Analyzing topology",
                "Checking CAN0/CAN2 separation and validated vehicle-family markers before readiness.", 88)
   report = build_report(inventory, capture_seconds, frame_count, vehicle, firmware, metadata,
-                        _recent_log_references(), cancelled=_stop_requested)
+                        _recent_log_references(), cancelled=_stop_requested,
+                        topology_profile_hint=topology_profile_hint, passive_intercept=passive_intercept)
   raw_files = {f"{key}.bin": value for key, value in raw_params.items()}
   archive = _write_package(run_dir, report, raw_files)
   (vehicle_root / "LATEST").write_text(str(run_dir) + "\n", encoding="utf-8")

@@ -20,6 +20,7 @@
 #define MAX_IR_PANDA_VAL 50
 #define CUTOFF_IL 400
 #define SATURATE_IL 1000
+#define SIGNER_SETUP_RELAY_TIMEOUT_NS 75000000000ULL
 
 ExitHandler do_exit;
 
@@ -254,6 +255,63 @@ void process_panda_state(Panda *panda, PubMaster *pm, bool engaged, bool is_onro
   panda->send_heartbeat(engaged);
 }
 
+void update_signer_setup_relay(Panda *panda, Params *params, bool engaged,
+                               bool *relay_open, uint64_t *requested_since_ns) {
+  bool requested = params->getBool("SignerSetupRelayOpen");
+  const uint64_t now = nanos_since_boot();
+
+  if (requested && (*requested_since_ns == 0U)) {
+    *requested_since_ns = now;
+  }
+
+  const bool timed_out = (*requested_since_ns != 0U) && ((now - *requested_since_ns) >= SIGNER_SETUP_RELAY_TIMEOUT_NS);
+  if (requested && (engaged || timed_out)) {
+    LOGE("refusing signer setup relay request: %s", engaged ? "openpilot engaged" : "75 second timeout");
+    params->remove("SignerSetupRelayOpen");
+    requested = false;
+  }
+
+  if (requested) {
+    // NO_OUTPUT has an empty TX allowlist. Set and verify it before physically
+    // separating the stock camera/FRC side from the chassis side.
+    auto health = panda->get_state();
+    if (!health || (health->faults_pkt != 0U)) {
+      LOGE("refusing signer setup relay request: panda health unavailable or faulted");
+      params->remove("SignerSetupRelayOpen");
+      requested = false;
+    } else {
+      if ((health->safety_mode_pkt != (uint8_t)cereal::CarParams::SafetyModel::NO_OUTPUT) ||
+          ((health->flags_pkt & HEALTH_FLAG_CONTROLS_ALLOWED) != 0U)) {
+        panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+        health = panda->get_state();
+      }
+      if (!health || (health->safety_mode_pkt != (uint8_t)cereal::CarParams::SafetyModel::NO_OUTPUT) ||
+          ((health->flags_pkt & HEALTH_FLAG_CONTROLS_ALLOWED) != 0U)) {
+        LOGE("refusing signer setup relay request: NO_OUTPUT could not be verified");
+        params->remove("SignerSetupRelayOpen");
+        requested = false;
+      }
+    }
+  }
+
+  if (requested) {
+    if (!*relay_open) {
+      LOGW("opening interception relay for parked receive-only signer setup");
+      panda->set_intercept_relay(true);
+      *relay_open = true;
+    }
+  } else {
+    *requested_since_ns = 0U;
+    if (*relay_open) {
+      LOGW("closing interception relay after signer setup");
+      // Setting NO_OUTPUT also restores the relay to its stock bridged state.
+      panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
+      panda->set_intercept_relay(false);
+      *relay_open = false;
+    }
+  }
+}
+
 void process_peripheral_state(Panda *panda, PubMaster *pm, bool no_fan_control, bool is_onroad) {
   static Params params;
   static SubMaster sm({"deviceState", "cabinCameraState"});
@@ -347,8 +405,11 @@ void pandad_run(Panda *panda) {
   SubMaster sm({"selfdriveState", "deviceState"});
   PubMaster pm({"can", "pandaStates", "peripheralState"});
   PandaSafety panda_safety(panda);
+  Params params;
   bool engaged = false;
   bool is_onroad = false;
+  bool signer_setup_relay_open = false;
+  uint64_t signer_setup_requested_since_ns = 0U;
 
   // Main loop: receive CAN first, then process lower priority panda and peripheral state.
   while (!do_exit) {
@@ -367,6 +428,7 @@ void pandad_run(Panda *panda) {
         is_onroad = sm["deviceState"].getDeviceState().getStarted();
       }
       process_panda_state(panda, &pm, engaged, is_onroad, spoofing_started);
+      update_signer_setup_relay(panda, &params, engaged, &signer_setup_relay_open, &signer_setup_requested_since_ns);
       panda_safety.configureSafetyMode(is_onroad);
     }
 
@@ -389,8 +451,14 @@ void pandad_run(Panda *panda) {
     rk.keepTime();
   }
 
+  // Always restore the stock bridged path on exit from a setup capture.
+  if (signer_setup_relay_open) {
+    params.remove("SignerSetupRelayOpen");
+    panda->set_intercept_relay(false);
+  }
+
   // Close relay on exit to prevent a fault
-  if (is_onroad && !engaged) {
+  if ((is_onroad && !engaged) || signer_setup_relay_open) {
     panda->set_safety_model(cereal::CarParams::SafetyModel::NO_OUTPUT);
   }
 
