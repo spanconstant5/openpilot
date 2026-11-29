@@ -1,10 +1,11 @@
-# ZoomPilot `sun` — sunnypilot + Toyota TSS3 Corolla
+# sunnypilot + Toyota TSS3 Corolla (`sun`)
 
-A port of the Toyota TSS3 Corolla oracle/signer work onto the sunnypilot fork.
+A sunnypilot build with the Toyota TSS3 Corolla oracle/signer support added.
 
-Based on sunnypilot (a fork of commaai/openpilot).
+Based on sunnypilot (a fork of commaai/openpilot; also the base that zoompilot,
+and therefore `zoom`, is built on).
 
-## What this branch adds
+## What this branch adds (over sunnypilot)
 
 - Toyota TSS3 Corolla signer support carried onto the sunnypilot base.
 - TSS3 bringup surfaced on the Device settings UI.
@@ -18,5 +19,5 @@ Experimental research build for TSS3 Corolla work. Not for general use.
 
 ## Related
 
-`zoom` is the main Corolla TSS3 integration; the same support is also ported to
-`frog` (FrogPilot), `iq` (IQPilot), and `star` (StarPilot).
+The same Toyota TSS3 Corolla signer work also lives on `op-dev` (stock
+openpilot), `zoom` (zoompilot), and the `frog` / `iq` / `star` forks.
