@@ -1,10 +1,9 @@
-# ZoomPilot `start` — topology-first signer research capture
+# `start` — topology-first signer research capture
 
 The original passive, read-only capture foundation for the Toyota TSS3 Corolla
-oracle/signer research. The later `test` enrollment engine is built on top of
-this.
+oracle/signer research. The `test` enrollment engine is built on top of this.
 
-Based on commaai/openpilot.
+Based on commaai/openpilot (independent of the `zoom` integration branch).
 
 ## What this branch adds
 
@@ -16,17 +15,15 @@ Based on commaai/openpilot.
   (`analyze_topology`) instead of trusting traffic volume.
 - Compares a capture against Calvin's span reference and reports the gaps.
 - Links the Calvin TSK (RAM/flash) dumper handoff for follow-on EPS dump work.
-- `diagnostics`: a persistent archive and LAN viewer for captured research
-  packages.
+- `diagnostics`: a persistent archive and LAN viewer for captured packages.
 
 ## Safety
 
-Research tooling, strictly passive on CAN. Nothing on this branch creates,
-injects, or loads a functional signer.
+Research tooling, strictly passive on CAN. Nothing here creates, injects, or
+loads a functional signer.
 
 ## Docs & related
 
 - `SIGNER_START.md` — tool workflow and completion boundary.
-- `test` builds the guided first-time enrollment engine on this foundation;
-  `top` adds Toyota-B harness topology interpretation; `zoom` is the main
-  Corolla TSS3 signer integration.
+- `test` builds the guided first-time enrollment engine on this; `top` adds
+  Toyota-B harness topology interpretation.
