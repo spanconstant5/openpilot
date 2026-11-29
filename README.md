@@ -1,4 +1,4 @@
-# ZoomPilot `top` — Toyota-B harness topology reader
+# `top` — Toyota-B harness topology reader
 
 A passive, read-only tool that works out which CAN network sits on each panda
 bus of a Toyota-B harness, saves it persistently, and reports whether the wiring
