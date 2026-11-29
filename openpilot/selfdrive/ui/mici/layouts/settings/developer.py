@@ -1,8 +1,9 @@
+import re
 from collections.abc import Callable
 from openpilot.common.time_helpers import system_time_valid
 from openpilot.system.ui.widgets.scroller import NavScroller
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, BigParamControl, BigCircleParamControl, GreyBigButton
-from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton, BigConfirmationDialog
+from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.signer_setup_launcher import action_prompt, run_action, setup_running, status_label, status_message
@@ -26,6 +27,34 @@ class AlphaLongConfirmPage(NavScroller):
       GreyBigButton("", "Enabling this will switch to openpilot longitudinal control."),
       accept,
     ])
+
+
+def _prompt_lines(text: str) -> list[str]:
+  # Split the launcher prompt into one readable line per sentence for the mici confirm page.
+  return [sentence.strip() for sentence in re.findall(r"[^.?!]+[.?!]?", text) if sentence.strip()]
+
+
+class SignerSetupConfirmPage(NavScroller):
+  """Scroll-to-confirm page that surfaces the full first-time-setup prompt before launching.
+
+  Mirrors AlphaLongConfirmPage: BigConfirmationDialog shows only a title, so a sensitive
+  capture (private vehicle identifiers and raw CAN data, parked-only) gets the same
+  warning-page treatment as alpha longitudinal instead of a bare slider.
+  """
+  def __init__(self, title: str, prompt: str, on_confirm: Callable[[], None]):
+    super().__init__()
+
+    accept = BigConfirmationCircleButton(title.lower(),
+                                         gui_app.texture("icons_mici/setup/driver_monitoring/dm_check.png", 64, 64),
+                                         lambda: self.dismiss(on_confirm))
+
+    widgets = [
+      GreyBigButton("first-time signer setup", "scroll to continue",
+                    gui_app.texture("icons_mici/setup/warning.png", 64, 64)),
+    ]
+    widgets += [GreyBigButton("", line) for line in _prompt_lines(prompt)]
+    widgets.append(accept)
+    self._scroller.add_widgets(widgets)
 
 
 class DeveloperLayoutMici(NavScroller):
@@ -155,13 +184,13 @@ class DeveloperLayoutMici(NavScroller):
     if setup_running():
       gui_app.push_widget(BigDialog("first-time setup", status_message()))
       return
-    title, _ = action_prompt()
+    title, prompt = action_prompt()
 
     def confirmed():
       _, message = run_action()
       gui_app.push_widget(BigDialog("first-time setup", message))
 
-    gui_app.push_widget(BigConfirmationDialog(title.lower(), gui_app.texture("icons_mici/setup/warning.png", 64, 64), confirmed))
+    gui_app.push_widget(SignerSetupConfirmPage(title, prompt, confirmed))
 
   def show_event(self):
     super().show_event()
