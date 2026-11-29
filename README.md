@@ -1,5 +1,13 @@
 # `start` — topology-first signer research capture
 
+> **⚠️ Read before you run anything.** This is experimental Toyota TSS3 research
+> on a real car. `start` / `test` capture is passive and parked-only, but the
+> integration branches (`zoom`, `op`, `op-dev`, and the fork ports) are
+> experimental and **do affect vehicle control**. Read the branch's README — and
+> `SIGNER_TEST.md` for the capture workflow — before flashing or running
+> anything. Own-vehicle research: you drive, you follow the law where you live,
+> and you carry the risk.
+
 The original passive, read-only capture foundation for the Toyota TSS3 Corolla
 oracle/signer research. The `test` enrollment engine is built on top of this.
 
