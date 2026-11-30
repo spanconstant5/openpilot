@@ -1,6 +1,6 @@
 # 2025 Corolla TSS3 StarPilot integration
 
-This branch starts from StarPilot stable `404ef33a969c05297d8068fdf49b2c70e23e6697`
+This branch includes StarPilot stable through `5ae118400dc20c19eed04bc151069d7c37398967`
 and keeps Galaxy, Model Manager, and Model Laboratory unchanged. The vehicle
 port adds only the 2025 Corolla TSS3 control/signing path.
 

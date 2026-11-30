@@ -29,6 +29,12 @@ REQUEST_INTERVAL_NS = int(DT_CTRL * 1e9)
 # stops for 100 ms, and it restarts the angle rate limit from the measured angle after a 100 ms gap in requests.
 CONTROL_REQUEST_TIMEOUT_NS = 100_000_000
 
+# While disengaged there are no live signing responses, so keep the signing path
+# fresh with a lightweight health probe.  A single lost response is not enough
+# evidence to gate re-engagement.
+PROBE_INTERVAL_NS = 200_000_000
+PROBE_MISS_LIMIT = 2
+
 
 def target_angle_deg_to_raw(angle_deg: float) -> int:
   return round(angle_deg / CarControllerParams.TSS3_TARGET_ANGLE_SCALE_DEG)
@@ -66,6 +72,7 @@ class SignerTransport:
     self.available = False
     self.probe_sequence: int | None = None
     self.last_probe_ns = 0
+    self.probe_misses = 0
 
   def _release(self, sends: list[CanData], reason: str | None = None) -> None:
     if reason is not None:
@@ -98,6 +105,8 @@ class SignerTransport:
       if seq == self.probe_sequence:
         self.available = response["STATUS"] == 0 and now_ns - self.last_probe_ns <= SIGNER_TIMEOUT_NS
         self.probe_sequence = None
+        if self.available:
+          self.probe_misses = 0
         continue
       if seq not in self.pending:
         continue
@@ -118,6 +127,7 @@ class SignerTransport:
       else:
         request.trailer = {s: response[s] for s in ("MSG_CNT_LOWER", "RESET_FLAG", "AUTHENTICATOR")}
         self.available = True
+        self.probe_misses = 0
 
     if not enabled or not CS.out.canValid:
       self._release(sends)
@@ -126,13 +136,19 @@ class SignerTransport:
       self._release(sends, "signer_timeout")
       self.available = False
 
-    if not CS.out.canValid or (self.probe_sequence is not None and now_ns - self.last_probe_ns > SIGNER_TIMEOUT_NS):
+    if not CS.out.canValid:
       self.available = False
       self.probe_sequence = None
+      self.probe_misses = 0
+    elif self.probe_sequence is not None and now_ns - self.last_probe_ns > SIGNER_TIMEOUT_NS:
+      self.probe_misses += 1
+      self.probe_sequence = None
+      if self.probe_misses >= PROBE_MISS_LIMIT:
+        self.available = False
     return sends
 
   def probe(self, CS, angle_deg: float, now_ns: int) -> list[CanData]:
-    """Check signing path at 1 Hz while disengaged."""
+    """Issue one signing-path health probe while disengaged."""
     if not CS.out.canValid:
       return []
     stock_request = CS.tss3_stock_control_request if self.stock_longitudinal else None
@@ -142,6 +158,14 @@ class SignerTransport:
     self.next_signer_sequence = self.probe_sequence % SIGNER_SEQUENCE_MAX + 1
     self.last_probe_ns = now_ns
     return toyotacan.create_tss3_signer_requests(self.packer, self.signer_bus, self.probe_sequence, application)
+
+  def probe_if_due(self, CS, angle_deg: float, now_ns: int) -> list[CanData]:
+    """Probe immediately, then every interval, with at most one probe in flight."""
+    if self.probe_sequence is not None:
+      return []
+    if self.last_probe_ns and now_ns - self.last_probe_ns < PROBE_INTERVAL_NS:
+      return []
+    return self.probe(CS, angle_deg, now_ns)
 
   def _publish_ready(self, now_ns: int) -> bool:
     request = next(iter(self.pending.values()), None)
