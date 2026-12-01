@@ -4,11 +4,10 @@ This branch includes StarPilot stable through `5ae118400dc20c19eed04bc151069d7c3
 and keeps Galaxy, Model Manager, and Model Laboratory unchanged. The vehicle
 port adds only the 2025 Corolla TSS3 control/signing path.
 
-## Vehicle topology
+## Proven vehicle topology
 
-- With a standard Toyota B harness, Corolla chassis/PT, steering-wheel
-  buttons, signer requests, and signed `CONTROL_REQUEST` (`0x08A`) use Panda
-  bus 0. The FRC/camera side uses bus 2.
+- Corolla chassis/PT, steering-wheel buttons, signer requests, and signed
+  `CONTROL_REQUEST` (`0x08A`) use Panda bus 2.
 - Radar uses bus 1.
 - The bundled volatile RAM signer is target-bound to EPS firmware
   `8965F1208000` and payload SHA-256
@@ -16,11 +15,6 @@ port adds only the 2025 Corolla TSS3 control/signing path.
 - The safety layer accepts a signed `0x08A` only after approving the exact
   unsigned request sent to the resident signer. It falls back to the stock FRC
   request if publication stops.
-
-The branch recognizes the distinctive TSS3 bus-0 layout before firmware
-queries and performs a Toyota-only query on normal wiring. The layout selects
-the query family only; exact vehicle selection still requires matching ECU
-firmware.
 
 The original successful openpilot milestone was reached at approximately
 3,400 miles on the comma device and 21,100 miles on the car.

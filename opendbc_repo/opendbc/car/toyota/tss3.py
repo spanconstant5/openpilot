@@ -9,7 +9,9 @@ from opendbc.car.carlog import carlog
 from opendbc.car.toyota import toyotacan
 from opendbc.car.toyota.values import CarControllerParams
 
-# Toyota B's chassis/EPS side is bus 0. The FRC/camera side is bus 2.
+# The default signed CONTROL_REQUEST path toward the VMC is bus 0. Corolla's
+# repinned harness has both its EPS signer and applied control path on bus 2;
+# the other TSS3 ports use bus 0.
 TSS3_CHASSIS_BUS = 0
 TSS3_AUX_BUS = 1
 TSS3_SOURCE_BUS = 2

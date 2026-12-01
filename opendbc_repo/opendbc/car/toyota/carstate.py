@@ -504,7 +504,7 @@ class CarState(CarStateBase):
     if CP.flags & ToyotaFlags.AUTO_BRAKE_HOLD and uses_toyota_auto_hold_aeb(CP):
       cam_messages.append(("PRE_COLLISION_2", 50))
     if CP.flags & ToyotaFlags.TSS3:
-      pt_bus = TSS3_CHASSIS_BUS
+      pt_bus = TSS3_SOURCE_BUS if CP.carFingerprint == CAR.TOYOTA_COROLLA_TSS3 else TSS3_CHASSIS_BUS
       pt_messages = [
         ("STEER_ANGLE_SENSOR", 100), ("EPS_STATUS", 100), ("WHEEL_SPEEDS", 100),
         ("BRAKE_MODULE", 50), ("GAS_PEDAL", 40), ("GEAR_PACKET_HYBRID", 50),

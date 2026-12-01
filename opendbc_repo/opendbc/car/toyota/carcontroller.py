@@ -17,7 +17,7 @@ from opendbc.car.toyota.door_locks import DoorLocks
 from opendbc.car.toyota.values import CAR, CarControllerParams, ToyotaFlags, TOYOTA_AUTO_HOLD_CARS, uses_toyota_auto_hold_aeb
 from opendbc.can import CANPacker
 from opendbc.safety import ALTERNATIVE_EXPERIENCE
-from opendbc.car.toyota.tss3 import TSS3_CHASSIS_BUS, SignerTransport
+from opendbc.car.toyota.tss3 import TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS, SignerTransport
 from opendbc.car.vehicle_model import VehicleModel
 
 Ecu = structs.CarParams.Ecu
@@ -117,8 +117,7 @@ class CarController(CarControllerBase):
     self.packer = CANPacker(dbc_names[Bus.pt])
 
     if self.CP.flags & ToyotaFlags.TSS3:
-      control_bus = TSS3_CHASSIS_BUS
-      self.tss3_control_bus = control_bus
+      control_bus = TSS3_SOURCE_BUS if self.CP.carFingerprint == CAR.TOYOTA_COROLLA_TSS3 else TSS3_CHASSIS_BUS
       self.signer = SignerTransport(self.packer, stock_longitudinal=not self.CP.openpilotLongitudinalControl,
                                     signer_bus=control_bus, publication_bus=control_bus)
       self.VM = VehicleModel(self.CP)
@@ -586,7 +585,7 @@ class CarController(CarControllerBase):
     CS.tss3_signer_available = self.signer.available
 
     if CC.cruiseControl.cancel:
-      can_sends.append(toyotacan.create_tss3_brake_cancel_command(self.packer, CS.tss3_brake_module, self.tss3_control_bus))
+      can_sends.append(toyotacan.create_tss3_brake_cancel_command(self.packer, CS.tss3_brake_module, TSS3_SOURCE_BUS))
 
     steer_alert = hud_control.visualAlert in (VisualAlert.steerRequired, VisualAlert.ldw)
     send_ui = steer_alert != self.alert_active
