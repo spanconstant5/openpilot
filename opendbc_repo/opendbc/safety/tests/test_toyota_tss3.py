@@ -19,7 +19,7 @@ def fix_toyota_checksum(msg):
   return address, bytes(payload), bus
 
 
-def tss3_cruise_buttons_msg(data: bytes, bus: int = 2):
+def tss3_cruise_buttons_msg(data: bytes, bus: int = 0):
   msg = libsafety_py.make_CANPacket(0x0FE, bus, data)
   msg[0].fd = 1
   return msg
@@ -29,7 +29,7 @@ class TestToyotaTss3CorollaSafety(common.SafetyTestBase):
   DBC = TSS3_DBC
   SAFETY_MODEL = CarParams.SafetyModel.toyota
   SAFETY_PARAM = (EPS_SCALE[CAR.TOYOTA_COROLLA_TSS3] | ToyotaSafetyFlags.TSS3 |
-                  ToyotaSafetyFlags.TSS3_RX_BUS_2 | ToyotaSafetyFlags.STOCK_LONGITUDINAL)
+                  ToyotaSafetyFlags.STOCK_LONGITUDINAL)
 
   def _required_rx(self, bus: int):
     return [
@@ -42,19 +42,19 @@ class TestToyotaTss3CorollaSafety(common.SafetyTestBase):
     ]
 
   def test_exact_profile_is_live(self):
-    self.assertEqual(self.SAFETY_PARAM, 0x7249)
+    self.assertEqual(self.SAFETY_PARAM, 0x5249)
     self.assertTrue(self._rx(libsafety_py.make_CANPacket(0x08A, 2, TSS3_FRC_08A)))
     arm = libsafety_py.make_CANPacket(0x777, 1, bytes((7, 0xC9, 0xA8, 1, 0, 0, 0, 0)))
     self.assertTrue(self._tx(arm))
 
-  def test_required_rx_checks_use_bus_2(self):
-    for msg in self._required_rx(2):
+  def test_required_rx_checks_use_bus_0(self):
+    for msg in self._required_rx(0):
       self.assertTrue(self._rx(msg))
     self.assertTrue(self.safety.safety_config_valid())
 
     self._reset_safety_hooks()
     self.safety.init_tests()
-    for msg in self._required_rx(0):
+    for msg in self._required_rx(2):
       self._rx(msg)
     self.assertFalse(self.safety.safety_config_valid())
 

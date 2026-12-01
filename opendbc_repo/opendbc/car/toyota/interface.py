@@ -105,8 +105,6 @@ class CarInterface(CarInterfaceBase):
 
     if ret.flags & ToyotaFlags.TSS3:
       ret.safetyConfigs[0].safetyParam |= ToyotaSafetyFlags.TSS3.value
-      if candidate == CAR.TOYOTA_COROLLA_TSS3:
-        ret.safetyConfigs[0].safetyParam |= ToyotaSafetyFlags.TSS3_RX_BUS_2.value
       ret.dashcamOnly = is_release
       ret.steerAtStandstill = True
 
