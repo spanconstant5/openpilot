@@ -45,7 +45,8 @@ DESCRIPTIONS = {
     "The resident is volatile and must be loaded again after the EPS loses power. No EPS flash writes are performed."
   ),
   'diagnostic_archive': tr_noop(
-    "Preserves all loggerd data, camera files, and system logs in /data/diagnostics until you remove them. " +
+    "Adds a read-only harness trace with CAN0/CAN2 topology, 0x081/0x08A and signer timing, bus dropouts, and Panda CAN/relay " +
+    "health. It also retains the existing loggerd files using hard links (normally not a second physical copy). " +
     "Archiving pauses before storage becomes unsafe. While enabled, a read-only download page is available to private-network " +
     "devices at http://&lt;comma-ip&gt;:8089. Logs and video may contain sensitive data."
   ),
@@ -124,7 +125,7 @@ class DeveloperLayout(Widget):
     )
 
     self._diagnostic_archive_toggle = toggle_item(
-      lambda: tr("Persistent Diagnostic Archive"),
+      lambda: tr("Extended Harness Diagnostics"),
       description=lambda: tr(self._params.get("DiagnosticArchiveStatus") or DESCRIPTIONS["diagnostic_archive"]),
       initial_state=self._params.get_bool("DiagnosticArchiveEnabled"),
       callback=self._on_diagnostic_archive,
