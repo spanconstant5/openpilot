@@ -5,7 +5,11 @@ added.
 
 Based on StarPilot stable through `5ae118400dc20c19eed04bc151069d7c37398967`
 (the newest stable upstream revision available from a public mirror on
-November 30, 2026).
+December 2, 2026). StarPilot's GitHub repository was unavailable during this
+check; the official outage fallback announced by StarPilot is
+`install.firestar.link` for stable and `install.firestar.link/testing` for
+testing. Those installers try the original repository first and then the
+maintainer's mirror.
 
 ## What this branch adds (over StarPilot)
 
