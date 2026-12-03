@@ -1,6 +1,7 @@
 [submodule "panda"]
   path = panda
-  url = https://github.com/sunnyhaibin/panda.git
+  url = https://github.com/spanconstant5/panda.git
+  branch = sun
 [submodule "opendbc"]
   path = opendbc_repo
   url = ../../spanconstant5/opendbc.git
@@ -20,4 +21,3 @@
 [submodule "sunnypilot/neural_network_data"]
 	path = openpilot/sunnypilot/neural_network_data
   url = https://github.com/sunnypilot/neural-network-data.git
-
