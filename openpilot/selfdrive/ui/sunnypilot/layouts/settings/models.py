@@ -23,7 +23,7 @@ from openpilot.system.ui.widgets.toggle import ON_COLOR
 
 from openpilot.system.ui.sunnypilot.lib.styles import style
 from openpilot.system.ui.sunnypilot.lib.utils import NoElideButtonAction, ScrollingButtonAction
-from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp, option_item_sp
+from openpilot.system.ui.sunnypilot.widgets.list_view import ListItemSP, toggle_item_sp, option_item_sp, multiple_button_item_sp
 from openpilot.system.ui.sunnypilot.widgets.download_status import download_status_item
 from openpilot.system.ui.sunnypilot.widgets.tree_dialog import TreeOptionDialog, TreeNode, TreeFolder
 
@@ -65,6 +65,14 @@ class ModelsLayout(Widget):
       title=tr("Big Model"),
       action_item=ScrollingButtonAction(tr("SELECT")),
       callback=lambda: self._open_source_dialog("chestnut")
+    )
+
+    self.jetlink_item = multiple_button_item_sp(
+      tr("Jetlink"),
+      tr("Run the big model on an attached GPU device. Use iOS for an iPhone or iPad. " +
+         "The comma must be powered separately; change this only while parked."),
+      buttons=[tr("Off"), tr("USB"), tr("iOS")],
+      param="JetlinkLink", button_width=300, inline=False,
     )
 
     self.download_item = download_status_item(lambda: tr("Download") if self._downloading else tr("Model Status"))
@@ -111,7 +119,8 @@ class ModelsLayout(Widget):
                                         1, None, True, "", style.BUTTON_ACTION_WIDTH, None, True,
                                         lambda v: f"{v / 100:.2f} m")
 
-    self.items = [self.small_model_item, self.big_model_item, self.cancel_download_item, self.download_item, self.refresh_item, self.clear_cache_item,
+    self.items = [self.small_model_item, self.big_model_item, self.jetlink_item, self.cancel_download_item, self.download_item,
+                  self.refresh_item, self.clear_cache_item,
                   self.blendful_toggle, self.lane_turn_desire_toggle, self.lane_turn_value_control, self.lagd_toggle, self.delay_control,
                   self.camera_offset]
 
@@ -369,6 +378,7 @@ class ModelsLayout(Widget):
       self._set_item_note(self.download_item, note)
 
     offroad = ui_state.is_offroad()
+    self.jetlink_item.action_item.set_enabled(offroad)
     self.small_model_item.action_item.set_enabled(offroad)
     self.big_model_item.action_item.set_enabled(offroad)
     self.small_model_item.set_description("" if offroad else tr("Only available when vehicle is off, or always offroad mode is on"))

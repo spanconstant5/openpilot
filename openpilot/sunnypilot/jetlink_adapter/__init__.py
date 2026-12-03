@@ -114,10 +114,20 @@ def _adapter_class():
       return ModelConstants
 
     def action_function(self):
-      # modeld_v2 passes Blendful's correction as a callback on the raw curvature, as stock modeld now does
+      # modeld_v2 passes Blendful's correction as a callback on the raw
+      # curvature. The offboard model uses stock modeld's action function,
+      # with the same optional callback seam.
       from openpilot.selfdrive.modeld.modeld import MIN_LAT_CONTROL_SPEED, get_action_from_model
-      from openpilot.sunnypilot.modeld_v2.model_settings import with_blendful
-      return with_blendful(get_action_from_model, MIN_LAT_CONTROL_SPEED)
+
+      def action(model_output, prev_action, lat_action_t, long_action_t, v_ego, blendful=None):
+        result = get_action_from_model(model_output, prev_action, lat_action_t, long_action_t, v_ego)
+        if blendful is not None:
+          correction = blendful(result.desiredCurvature)
+          if v_ego > MIN_LAT_CONTROL_SPEED:
+            result.desiredCurvature += correction
+        return result
+
+      return action
 
     def engaged(self, sm) -> bool:
       # selfdrived's enabled or mads.enabled, as controlsd republishes them.
