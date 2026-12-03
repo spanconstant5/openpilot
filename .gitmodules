@@ -1,6 +1,7 @@
 [submodule "panda"]
   path = panda
-  url = https://github.com/sunnyhaibin/panda.git
+  url = https://github.com/spanconstant5/panda.git
+  branch = sun
 [submodule "opendbc"]
   path = opendbc_repo
   url = ../../spanconstant5/opendbc.git
