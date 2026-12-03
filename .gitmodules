@@ -18,3 +18,6 @@
   path = tinygrad_repo
   url = https://github.com/tinygrad/tinygrad.git
   branch = master
+[submodule "jetlink"]
+  path = jetlink_repo
+  url = https://github.com/zoompilot/jetlink.git
