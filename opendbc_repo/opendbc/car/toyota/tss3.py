@@ -21,7 +21,7 @@ SIGNER_SEQUENCE_MAX = 0xFF
 # The signer answers in 17 ms (p50) to 32 ms (p99). Four requests in flight hide that at 100 Hz,
 # more only add latency between computing a request and publishing it.
 SIGNER_MAX_PENDING = 4
-SIGNER_TIMEOUT_NS = 90_000_000
+SIGNER_TIMEOUT_NS = 150_000_000
 REQUEST_INTERVAL_NS = int(DT_CTRL * 1e9)
 
 # The VMC in the brake ECU sets CONTROL_RESULT.REQUEST_LOSS ~90 ms after the last valid CONTROL_REQUEST and latches
