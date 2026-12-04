@@ -7,8 +7,11 @@ See the LICENSE.md file in the root directory for more details.
 from openpilot.selfdrive.ui.mici.layouts.settings import settings as OP
 from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsBigButton
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.tss3_oracle import Tss3OracleBringupPage
 from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
+from openpilot.selfdrive.ui.tss3_oracle_runner import tool_available
+from openpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -50,6 +53,12 @@ class SettingsLayoutSP(OP.SettingsLayout):
     models_btn = SettingsBigButton(tr("models"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_models.png", ICON_SIZE, ICON_SIZE))
     models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
 
+    self._tss3_oracle_button = SettingsBigButton(
+      tr("signer"), "ARM", gui_app.texture("icons_mici/settings/network/new/lock.png", 56, 64),
+      description=tr("Manually invoke the RAM-only TSS3 signer while the vehicle is fully off and in Park."),
+    )
+    self._tss3_oracle_button.set_click_callback(self._on_tss3_oracle_bringup)
+
     # onroad: enable button sits at the front (left of toggles)
     self._enable_offroad_btn_onroad = BigCircleButton(self.icon_offroad_enable, red=True)
     self._enable_offroad_btn_onroad.set_click_callback(lambda: self._handle_always_offroad(True))
@@ -66,8 +75,11 @@ class SettingsLayoutSP(OP.SettingsLayout):
 
     items = self._scroller._items.copy()
 
-    items.insert(1, models_btn)
-    items.insert(5, sunnylink_btn)
+    # Keep the manual signer action at the front of Settings. Hybrid sleep and
+    # wake state is too ambiguous for automatic bringup to be the primary path.
+    items.insert(1, self._tss3_oracle_button)
+    items.insert(2, models_btn)
+    items.insert(6, sunnylink_btn)
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)
@@ -81,6 +93,19 @@ class SettingsLayoutSP(OP.SettingsLayout):
 
   def _update_state(self):
     super()._update_state()
+
+    fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
+    oracle_visible, tss3, oracle_label = oracle_ui_state(
+      fingerprint, is_release=ui_state.is_release, tool_available=tool_available(),
+    )
+    self._tss3_oracle_button.set_visible(oracle_visible)
+    self._tss3_oracle_button.set_enabled(tss3 and ui_state.is_offroad() and not ui_state.engaged)
+    self._tss3_oracle_button.set_value(tr(oracle_label))
+
+  @staticmethod
+  def _on_tss3_oracle_bringup():
+    if ui_state.is_offroad():
+      gui_app.push_widget(Tss3OracleBringupPage())
 
   def _handle_always_offroad(self, enable: bool):
 
