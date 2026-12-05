@@ -8,6 +8,14 @@ from openpilot.starpilot.car.subaru.angle_tune import _ascent_angle_tracking_tar
 # TODO This is speed dependent
 STEER_ANGLE_SATURATION_THRESHOLD = 2.5  # Degrees
 
+# Per-brand overrides for the latcontrol_angle fall-through path.
+# Toyota TSS3 LTA angle-control routinely runs 3-6 deg cmd-vs-actual gap
+# during curve entry (cf. docs/steersaturated-tss3.md), so 2.5 deg latches
+# saturation on normal driving.
+STEER_ANGLE_SATURATION_THRESHOLD_BY_BRAND = {
+  "toyota": 5.0,
+}
+
 
 class LatControlAngle(LatControl):
   def __init__(self, CP, CI, dt):
@@ -20,6 +28,7 @@ class LatControlAngle(LatControl):
     self.is_accord_angle_loop = CP.brand == "honda" and bool(CP.flags & HondaFlags.EPS_ANGLE_LOOP_FW)
     self.use_steer_limited_by_safety = CP.brand in ("tesla", "hyundai") or self.is_accord_angle_loop
     self.is_accord = CP.carFingerprint == HONDA_CAR.HONDA_ACCORD
+    self.angle_sat_threshold = STEER_ANGLE_SATURATION_THRESHOLD_BY_BRAND.get(CP.brand, STEER_ANGLE_SATURATION_THRESHOLD)
 
   def update(self, active, CS, VM, params, steer_limited_by_safety, desired_curvature, curvature_limited, lat_delay):
     angle_log = log.ControlsState.LateralAngleState.new_message()
@@ -49,7 +58,7 @@ class LatControlAngle(LatControl):
     else:
       # for cars which use a method of limiting torque such as a torque signal (Nissan and Toyota)
       # or relying on EPS (Ford Q3), carOutput does not capture maxing out torque  # TODO: this can be improved
-      angle_control_saturated = abs(angle_steers_des - CS.steeringAngleDeg) > STEER_ANGLE_SATURATION_THRESHOLD
+      angle_control_saturated = abs(angle_steers_des - CS.steeringAngleDeg) > self.angle_sat_threshold
     angle_log.saturated = bool(self._check_saturation(angle_control_saturated, CS, False, curvature_limited))
     angle_log.steeringAngleDeg = float(CS.steeringAngleDeg)
     angle_log.steeringAngleDesiredDeg = angle_steers_des
