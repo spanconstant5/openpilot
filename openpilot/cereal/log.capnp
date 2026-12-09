@@ -76,8 +76,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     driverUnresponsive3 @38;
     belowSteerSpeed @39;
     accFaulted @41;
-    signerUnavailable @106;
-    signerLost @107;
+    signerUnavailable @107;
+    signerLost @108;
     sensorDataInvalid @42;
     commIssue @43;
     commIssueAvgFreq @44;
@@ -104,6 +104,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     startupMaster @64;
     startupCruiseCanceled @105;
     fcw @65;
+    sleepWarning @106;
     steerSaturated @66;
     belowEngageSpeed @67;
     noGps @68;
@@ -2203,7 +2204,9 @@ struct DriverMonitoringState {
   lockout @0 :Bool;
   lockoutCount @15 :Int8;
   lockoutMinutesRemaining @11 :Int8;
+  lockoutUntilRestart @16 :Bool;
   alert3Count @12 :Int8;
+  sleepAlert1Count @17 :Int8;
   noResponseCount @13 :Int8;
   noResponseForceDecel @14 :Bool;
 
@@ -2242,6 +2245,13 @@ struct DriverMonitoringState {
     pose @5 :Pose;
     wheeltouchFallbackPercent @6 :Int8;
     uncertainOffroadAlertPercent @7 :Int8;
+    alwaysOnSleep @8 :AlwaysOnSleep;
+
+    struct AlwaysOnSleep {
+      warning @0 :Bool;
+      validCount @1 :UInt32;
+      cooldownCount @2 :UInt32;
+    }
 
     struct DistractedTypes {
       pose @0: Bool;
