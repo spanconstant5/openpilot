@@ -22,7 +22,6 @@ SAMPLE_PERIOD = 1.0
 FRESH_SECONDS = 2.0
 BAD_SAMPLES_REQUIRED = 3
 RECOVERY_COOLDOWN_SECONDS = 60.0
-MAX_RECOVERIES_PER_IGNITION = 3
 STOPPED_CAR_SPEED = 0.3
 STOPPED_GPS_SPEED = 1.0
 
@@ -39,11 +38,9 @@ class HealthSample:
 
 class RecoveryPolicy:
   def __init__(self, bad_samples_required: int = BAD_SAMPLES_REQUIRED,
-               cooldown: float = RECOVERY_COOLDOWN_SECONDS,
-               max_recoveries: int = MAX_RECOVERIES_PER_IGNITION):
+               cooldown: float = RECOVERY_COOLDOWN_SECONDS):
     self.bad_samples_required = bad_samples_required
     self.cooldown = cooldown
-    self.max_recoveries = max_recoveries
     self.bad_samples = 0
     self.last_recovery = -math.inf
     self.recoveries = 0
@@ -51,7 +48,6 @@ class RecoveryPolicy:
   def update(self, now: float, sample: HealthSample) -> tuple[bool, str]:
     if not sample.ignition_on:
       self.bad_samples = 0
-      self.recoveries = 0
       return False, "waiting for ignition"
 
     unhealthy = not sample.panda_fresh or not sample.can_fresh or sample.bus_fault
@@ -67,8 +63,6 @@ class RecoveryPolicy:
       return False, f"{reason}; waiting for openpilot to disengage"
     if not sample.stopped:
       return False, f"{reason}; waiting for confirmed stop"
-    if self.recoveries >= self.max_recoveries:
-      return False, f"{reason}; recovery limit reached"
     remaining = self.cooldown - (now - self.last_recovery)
     if remaining > 0:
       return False, f"{reason}; retry available in {math.ceil(remaining)}s"
@@ -112,7 +106,7 @@ def _pandad_pid(manager_state: Any) -> int | None:
 
 
 def _put_status(params: Params, state: str, detail: str, recoveries: int) -> None:
-  params.put("PandaAutoRecoveryStatus", f"{state}: {detail}; {recoveries} recoveries this ignition")
+  params.put("PandaAutoRecoveryStatus", f"{state}: {detail}; {recoveries} recoveries this daemon run")
 
 
 def main() -> None:
