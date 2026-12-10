@@ -301,6 +301,44 @@ class TestRouteEngine(unittest.TestCase):
     self.engine.send_instruction()
     self.assertAlmostEqual(self.last_message('navInstruction').navInstruction.maneuverDistance, 0, delta=0.01)
 
+  def test_relaxed_mode_requests_and_selects_an_alternative(self):
+    fastest = self.response.json.return_value['routes'][0]
+    fastest.update(duration=600, distance=10_000)
+    fastest['legs'][0]['steps'][0]['geometry']['coordinates'] = [[0, 0], [0.05, 0], [0.1, 0]]
+    fastest['legs'][0]['steps'][1]['geometry']['coordinates'] = [[0.1, 0], [0.2, 0]]
+    arterial = {
+      'duration': 660,
+      'distance': 10_000,
+      'legs': [{'steps': [
+          {'geometry': {'coordinates': [[0, 0.01], [0.1, 0.01], [0.2, 0.01]]}, 'distance': 10_000, 'duration': 660,
+         'maneuver': {'type': 'turn', 'modifier': 'right'}, 'bannerInstructions': []},
+      ]}],
+    }
+    self.response.json.return_value['routes'].append(arterial)
+    self.values['NavRouteMode'] = 2
+    classifier = MagicMock()
+    classifier.classify.side_effect = lambda coordinates: np.where(coordinates[:, 1] > 0.005, 0, 2)
+    self.engine.road_classifier = classifier
+
+    with patch('requests.get', return_value=self.response) as get:
+      self.engine.calculate_route((0.002, 0))
+
+    self.assertEqual(get.call_args.kwargs['params']['alternatives'], 'true')
+    self.assertEqual(self.engine.nav_route_mode, 2)
+    np.testing.assert_array_equal(self.engine.route_geometry[0], arterial['legs'][0]['steps'][0]['geometry']['coordinates'])
+    report = next(call.args[1] for call in self.engine.params.put.call_args_list if call.args[0] == 'NavRouteScore')
+    self.assertEqual(report['mode'], 'chill')
+    self.assertIn('av_score', report['selected'])
+    self.assertIn('lane_markings', report['selected']['missing_factors'])
+
+  def test_changing_route_mode_recomputes_the_current_destination(self):
+    self.load_route()
+    self.values['NavRouteMode'] = 1
+    self.engine.recompute_hold = 0
+    with patch.object(self.engine, 'calculate_route') as calculate:
+      self.engine.recompute_route(gps_ok=True)
+    calculate.assert_called_once_with((0.002, 0))
+
   def test_banner_selection(self):
     banners = [{'distanceAlongGeometry': 100, 'primary': {'text': 'Turn right', 'type': 'turn', 'modifier': 'right'}},
                {'distanceAlongGeometry': 50, 'primary': {'text': 'Turn right'}, 'secondary': {'text': 'onto Main St'}}]

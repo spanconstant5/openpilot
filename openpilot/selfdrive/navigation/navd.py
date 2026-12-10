@@ -9,6 +9,8 @@ from openpilot.common.api import API_HOST, Api
 from openpilot.common.params import Params
 from openpilot.common.realtime import Ratekeeper
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.navigation.av_route import (MODE_NAMES, ProtomapsRoadClassifier, RouteMode, parse_mode,
+                                                      route_steps, select_route)
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 
@@ -43,9 +45,12 @@ class RouteEngine:
     self.last_bearing = None
 
     self.nav_destination = None
+    self.nav_route_mode = None
     self.step_idx = None
     self.route = None
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
+    self.road_classifier = None
+    self.road_classifier_failed = False
 
     self.recompute_hold = 0
     self.reroute_counter = 0
@@ -87,15 +92,26 @@ class RouteEngine:
       return
 
     self.recompute_hold -= 1
-    if (self.should_recompute() or new_destination != self.nav_destination) and self.recompute_hold <= 0:
+    route_mode = parse_mode(self.params.get("NavRouteMode"))
+    if (self.should_recompute() or new_destination != self.nav_destination or route_mode != self.nav_route_mode) and self.recompute_hold <= 0:
       self.recompute_hold = RECOMPUTE_HOLD
       self.calculate_route(new_destination)
       self.reroute_counter = 0
+
+  def get_road_classifier(self):
+    if self.road_classifier is None and not self.road_classifier_failed:
+      try:
+        self.road_classifier = ProtomapsRoadClassifier()
+      except Exception:
+        self.road_classifier_failed = True
+        cloudlog.exception("navd.road_classifier_unavailable")
+    return self.road_classifier
 
   def calculate_route(self, destination):
     assert self.last_position is not None
     cloudlog.warning(f"Calculating route {self.last_position} -> {destination}")
     self.nav_destination = destination
+    self.nav_route_mode = parse_mode(self.params.get("NavRouteMode"))
 
     lang = self.params.get('LanguageSetting')
     if lang is not None:
@@ -111,7 +127,7 @@ class RouteEngine:
       'overview': 'full',
       'steps': 'true',
       'banner_instructions': 'true',
-      'alternatives': 'false',
+      'alternatives': 'true' if self.nav_route_mode != RouteMode.FASTEST else 'false',
       'language': lang,
     }
     if self.last_bearing is not None:
@@ -127,7 +143,25 @@ class RouteEngine:
 
       r = resp.json()
       if len(r['routes']):
-        self.route = r['routes'][0]['legs'][0]['steps']
+        classifier = self.get_road_classifier() if self.nav_route_mode != RouteMode.FASTEST and len(r['routes']) > 1 else None
+        try:
+          selected_route, selected_score, route_scores = select_route(r['routes'], self.nav_route_mode, classifier)
+        except Exception:
+          # A corrupt/unavailable map must never take ordinary navigation down.
+          cloudlog.exception("navd.av_route_selection_failed")
+          if classifier is not None:
+            try:
+              classifier.close()
+            except Exception:
+              pass
+            self.road_classifier = None
+            self.road_classifier_failed = True
+          selected_route, selected_score, route_scores = select_route(r['routes'], self.nav_route_mode, None)
+        report = {"selected": selected_score.log_dict(), "candidates": [score.log_dict() for score in route_scores],
+                  "mode": MODE_NAMES[self.nav_route_mode]}
+        self.params.put("NavRouteScore", report)
+        cloudlog.event("navd.route_selected", **report)
+        self.route = route_steps(selected_route)
         self.route_geometry = [np.array(step['geometry']['coordinates'], dtype=np.float64).reshape((-1, 2)) for step in self.route]
         self.step_idx = 0
       else:
@@ -188,10 +222,14 @@ class RouteEngine:
     self.pm.send('navRoute', msg)
 
   def clear_route(self):
+    had_route = self.nav_destination is not None or self.route is not None
     self.route = None
     self.route_geometry = None
     self.step_idx = None
     self.nav_destination = None
+    self.nav_route_mode = None
+    if had_route:
+      self.params.remove("NavRouteScore")
 
   def should_recompute(self):
     if self.step_idx is None:

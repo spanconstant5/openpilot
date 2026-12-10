@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.tss3_oracle_runner import tool_available
 from openpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.navigation import NavigationLayoutMici
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.multilang import tr
@@ -53,6 +54,10 @@ class SettingsLayoutSP(OP.SettingsLayout):
     models_btn = SettingsBigButton(tr("models"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_models.png", ICON_SIZE, ICON_SIZE))
     models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
 
+    navigation_panel = NavigationLayoutMici()
+    navigation_btn = SettingsBigButton(tr("navigation"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_map.png", ICON_SIZE, ICON_SIZE))
+    navigation_btn.set_click_callback(lambda: gui_app.push_widget(navigation_panel))
+
     self._tss3_oracle_button = SettingsBigButton(
       tr("signer"), "ARM", gui_app.texture("icons_mici/settings/network/new/lock.png", 56, 64),
       description=tr("Manually invoke the RAM-only TSS3 signer while the vehicle is fully off and in Park."),
@@ -79,6 +84,7 @@ class SettingsLayoutSP(OP.SettingsLayout):
     # wake state is too ambiguous for automatic bringup to be the primary path.
     items.insert(1, self._tss3_oracle_button)
     items.insert(2, models_btn)
+    items.insert(3, navigation_btn)
     items.insert(6, sunnylink_btn)
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad

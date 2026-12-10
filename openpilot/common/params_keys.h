@@ -210,6 +210,10 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MadsSteeringMode", {PERSISTENT | BACKUP, INT, "0"}},
     {"MadsUnifiedEngagementMode", {PERSISTENT | BACKUP, BOOL, "1"}},
 
+    // Navigation route preference: fastest, blended, or chill.
+    {"NavRouteMode", {PERSISTENT | BACKUP, INT, "0"}},
+    {"NavRouteScore", {CLEAR_ON_MANAGER_START, JSON}},
+
     // Model Manager params
     {"ModelManager_ActiveBundle", {PERSISTENT, JSON}},
     {"ModelManager_ActiveBundleUSBGPU", {PERSISTENT, JSON}}, //TODO-SP: kept for migration, remove on next sync?

@@ -2163,6 +2163,43 @@
           ]
         }
       ]
+    },
+    {
+      "id": "navigation",
+      "label": "Navigation",
+      "icon": "navigation",
+      "order": 11,
+      "remote_configurable": true,
+      "description": "Route selection and AV-friendly road preferences",
+      "sections": [
+        {
+          "id": "route_style",
+          "title": "Route Style",
+          "description": "Choose how much ETA to trade for roads that are easier for driver assistance.",
+          "items": [
+            {
+              "key": "NavRouteMode",
+              "widget": "multiple_button",
+              "title": "Route Style",
+              "description": "Fastest minimizes ETA. Blended accepts a small delay for simpler arterial routes. Chill strongly favors highways and main roads, using neighborhood streets near the trip ends.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Fastest"
+                },
+                {
+                  "value": 1,
+                  "label": "Blended"
+                },
+                {
+                  "value": 2,
+                  "label": "Chill"
+                }
+              ]
+            }
+          ]
+        }
+      ]
     }
   ],
   "vehicle_settings": {
