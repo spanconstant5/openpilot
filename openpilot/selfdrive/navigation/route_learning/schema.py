@@ -140,6 +140,8 @@ class SegmentVisit:
 HEADER_ALLOWED_KEYS = {
   "schema", "schema_version", "bundle_id", "device_id", "software_commit",
   "scorer_version", "pmtiles_sha", "created_unix", "record_count",
+  # Prior-bundle extras (Layer 1 output).  A visit bundle leaves these empty.
+  "layer", "osm_region", "osm_center", "osm_radius_km", "overpass_queried_unix",
 }
 
 RECORD_ALLOWED_KEYS = {
@@ -233,6 +235,71 @@ def encode_record_line(visit: SegmentVisit) -> bytes:
 # ---------------------------------------------------------------------------
 # Pseudonymous device identity.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Layer 1 (OSM prior) records.
+#
+# Keyed by OSM ``way_id`` + direction, not by PMTiles ``(z,x,y,i)``, because
+# the seeder runs off-car against raw OSM and has no PMTiles archive to
+# consult.  The merger joins Layer 1 and Layer 2 through an optional
+# segment_map.jsonl that pairs ``way_id`` with the PMTiles segment indices
+# the archive produced for the same geometry.
+#
+# Factor priors are a subset of AV_FACTOR_WEIGHTS (see av_route.py).  Only
+# OSM-visible factors appear here; ``historical_reliability`` is Layer 2
+# only, and ``dynamic_conditions`` belongs to a live feed if we ever add
+# one.
+# ---------------------------------------------------------------------------
+OSM_SOURCEABLE_FACTORS = ("road_layout", "lane_markings")
+# Future expansions when node analysis + geometry curvature land:
+#   "traffic_control", "maneuver_simplicity", "lane_change_simplicity"
+
+
+@dataclass(frozen=True)
+class FactorPrior:
+  score: int        # 0..100
+  confidence: int   # 0..100 — how much OSM tag evidence we had
+
+
+@dataclass(frozen=True)
+class WayPrior:
+  osm_way_id: int
+  direction: int                 # 0 = forward along way, 1 = reverse
+  highway: str                   # raw highway tag value; used for diagnostics
+  length_m: int                  # along-way length, truncated meters
+  factors: dict[str, FactorPrior]  # keys from OSM_SOURCEABLE_FACTORS
+
+
+WAY_PRIOR_ALLOWED_KEYS = {
+  "osm_way_id", "direction", "highway", "length_m", "factors",
+}
+FACTOR_PRIOR_ALLOWED_KEYS = {"score", "confidence"}
+
+
+def prior_to_dict(prior: WayPrior) -> dict[str, Any]:
+  d = {
+    "osm_way_id": prior.osm_way_id,
+    "direction": prior.direction,
+    "highway": prior.highway,
+    "length_m": prior.length_m,
+    "factors": {name: {"score": fp.score, "confidence": fp.confidence}
+                for name, fp in prior.factors.items()},
+  }
+  _assert_keys(d, WAY_PRIOR_ALLOWED_KEYS, "prior")
+  for name, fp in d["factors"].items():
+    _assert_keys(fp, FACTOR_PRIOR_ALLOWED_KEYS, f"prior.factors[{name!r}]")
+    if name not in OSM_SOURCEABLE_FACTORS:
+      raise SchemaError(f"factor {name!r} is not OSM-sourceable")
+  if not (0 <= d["direction"] <= 1):
+    raise SchemaError("prior direction out of range")
+  return d
+
+
+def encode_prior_line(prior: WayPrior) -> bytes:
+  line = json.dumps(prior_to_dict(prior), separators=(",", ":"), sort_keys=True)
+  _assert_no_banned(line)
+  return line.encode("utf-8") + b"\n"
+
+
 def derive_device_id(device_key: bytes) -> str:
   """Return the 16-hex-char pseudonymous id for this device.
 
