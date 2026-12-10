@@ -153,8 +153,14 @@ def _circle_to_bbox(center: tuple[float, float], radius_km: float) -> BBox:
   return BBox(lat - dlat, lon - dlon, lat + dlat, lon + dlon)
 
 
-def _split_bbox(bbox: BBox, max_area_sq_km: float = 2500.0) -> list[BBox]:
+def _split_bbox(bbox: BBox, max_area_sq_km: float = 2500.0,
+                 *, center: tuple[float, float] | None = None) -> list[BBox]:
   """Split a bbox into sub-bboxes, each under ``max_area_sq_km``.
+
+  When ``center`` is supplied, the returned chunks are ordered by distance
+  from that point (nearest first) — this gives the GUI a middle-out fill
+  pattern as chunks complete, and means a user who cancels early still
+  gets the most relevant area around their seed point.
 
   Keeps individual Overpass responses small enough to stay inside common
   server-side caps (~200 s / 1 GB) with margin.
@@ -165,8 +171,16 @@ def _split_bbox(bbox: BBox, max_area_sq_km: float = 2500.0) -> list[BBox]:
   splits = max(1, int(math.ceil(math.sqrt(area / max_area_sq_km))))
   lats = [bbox.south + (bbox.north - bbox.south) * i / splits for i in range(splits + 1)]
   lons = [bbox.west + (bbox.east - bbox.west) * i / splits for i in range(splits + 1)]
-  return [BBox(lats[i], lons[j], lats[i + 1], lons[j + 1])
-          for i in range(splits) for j in range(splits)]
+  chunks = [BBox(lats[i], lons[j], lats[i + 1], lons[j + 1])
+            for i in range(splits) for j in range(splits)]
+  if center is not None:
+    clon, clat = center
+    def _d2(b: BBox) -> float:
+      mid_lat = (b.north + b.south) / 2
+      mid_lon = (b.east + b.west) / 2
+      return (mid_lon - clon) ** 2 + (mid_lat - clat) ** 2
+    chunks.sort(key=_d2)
+  return chunks
 
 
 def _overpass_query_for_bbox(bbox: BBox) -> str:
@@ -242,18 +256,41 @@ def _open_output(path: str):
   return raw, raw
 
 
-def run_seed(center: tuple[float, float], radius_km: float, out_path: str,
-             *, max_bbox_area: float = 2500.0) -> int:
+@dataclass(frozen=True)
+class ChunkResult:
+  """One Overpass chunk's outcome, yielded from ``seed_iter``.
+
+  A GUI can use this to update its map visualization as chunks complete.
+  """
+  index: int               # 1-based position in the processing order
+  total: int               # total chunks in this run
+  bbox: BBox
+  ways_in_chunk: int       # unique ways *first seen* in this chunk
+  priors_generated: int    # WayPrior records emitted (ways * directions)
+  elapsed_s: float
+
+
+def seed_iter(center: tuple[float, float], radius_km: float,
+              *, max_bbox_area: float = 2500.0,
+              inter_chunk_sleep_s: float = 2.0):
+  """Fetch chunks one at a time, yielding a ``ChunkResult`` after each.
+
+  Accumulates priors internally and returns the full ``(header_dict,
+  priors)`` as the generator's return value (retrievable from
+  ``StopIteration.value``).  This is the hook the GUI uses: it drives the
+  generator in a worker thread and updates the canvas on each yield.
+  """
   bbox = _circle_to_bbox(center, radius_km)
-  chunks = _split_bbox(bbox, max_bbox_area)
+  chunks = _split_bbox(bbox, max_bbox_area, center=center)
   priors: list[WayPrior] = []
   seen_way_ids: set[int] = set()
   queried_unix = int(time.time())
-  print(f"[osm_seed] center={center} radius={radius_km}km → {len(chunks)} bbox(es)")
+
   for i, chunk in enumerate(chunks, 1):
-    print(f"[osm_seed] fetching chunk {i}/{len(chunks)} "
-          f"({chunk.area_sq_km():.0f} sq km)")
+    t0 = time.time()
     data = _fetch_bbox(chunk)
+    new_ways = 0
+    new_priors = 0
     for way in data.get("elements", []):
       if way.get("type") != "way":
         continue
@@ -261,24 +298,25 @@ def run_seed(center: tuple[float, float], radius_km: float, out_path: str,
       if wid in seen_way_ids:
         continue
       seen_way_ids.add(wid)
-      priors.extend(_way_priors(way))
-    # Fair-use pause between chunks.
+      new_ways += 1
+      wps = _way_priors(way)
+      priors.extend(wps)
+      new_priors += len(wps)
+    yield ChunkResult(i, len(chunks), chunk, new_ways, new_priors, time.time() - t0)
     if i < len(chunks):
-      time.sleep(2.0)
+      time.sleep(inter_chunk_sleep_s)
 
   region_hint = f"center={center[0]:.4f},{center[1]:.4f};r={radius_km}km"
   header = BundleHeader(
     schema=SCHEMA_NAME, schema_version=SCHEMA_VERSION,
     bundle_id=f"seed-{queried_unix:010d}",
-    device_id="0" * 16,  # Layer 1 has no device identity
+    device_id="0" * 16,
     software_commit="osm_seed",
     scorer_version="av_route-osm-seed-v1",
     pmtiles_sha="",
     created_unix=queried_unix,
     record_count=len(priors),
   )
-  # Annotate the header with the Layer 1 extras so downstream knows which
-  # layer this bundle belongs to.  (These keys live on the allowlist.)
   header_dict = {
     **json.loads(encode_header_line(header)),
     "layer": 1,
@@ -287,10 +325,11 @@ def run_seed(center: tuple[float, float], radius_km: float, out_path: str,
     "osm_radius_km": radius_km,
     "overpass_queried_unix": queried_unix,
   }
-  # We intentionally build this dict path-aware to let the allowlist accept
-  # the extras.  Re-encode to validate.
-  header_bytes = json.dumps(header_dict, separators=(",", ":"), sort_keys=True).encode() + b"\n"
+  return header_dict, priors
 
+
+def write_bundle(out_path: str, header_dict: dict, priors: list[WayPrior]) -> None:
+  header_bytes = json.dumps(header_dict, separators=(",", ":"), sort_keys=True).encode() + b"\n"
   out_stream, raw_file = _open_output(out_path)
   try:
     out_stream.write(header_bytes)
@@ -301,8 +340,23 @@ def run_seed(center: tuple[float, float], radius_km: float, out_path: str,
       out_stream.close()
     raw_file.close()
 
-  print(f"[osm_seed] wrote {len(priors)} prior records "
-        f"({len(seen_way_ids)} unique ways) → {out_path}")
+
+def run_seed(center: tuple[float, float], radius_km: float, out_path: str,
+             *, max_bbox_area: float = 2500.0) -> int:
+  """Blocking CLI entry point: drive ``seed_iter`` to completion, print
+  one log line per chunk, then write the bundle."""
+  it = seed_iter(center, radius_km, max_bbox_area=max_bbox_area)
+  try:
+    while True:
+      ev = next(it)
+      print(f"[osm_seed] chunk {ev.index}/{ev.total} "
+            f"({ev.bbox.area_sq_km():.0f} sq km) "
+            f"→ {ev.ways_in_chunk} new ways, {ev.priors_generated} priors, "
+            f"{ev.elapsed_s:.1f}s")
+  except StopIteration as stop:
+    header_dict, priors = stop.value
+  write_bundle(out_path, header_dict, priors)
+  print(f"[osm_seed] wrote {len(priors)} prior records → {out_path}")
   return len(priors)
 
 
