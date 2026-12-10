@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from openpilot.selfdrive.navigation.route_learning.queue import (
+from openpilot.selfdrive.navigation.route_learning.bundle_queue import (
   BundleQueue, DEFAULT_QUOTA_BYTES,
 )
 
