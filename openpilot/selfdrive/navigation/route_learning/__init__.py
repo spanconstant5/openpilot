@@ -7,7 +7,7 @@ Merge  — evidence-weighted blend with count-dependent decay (``merge``).
 from .aggregator import Aggregator, Observation
 from .merge import (BlendedFactor, PriorEvidence, VisitEvidence, blend,
                     canonical_segment_key_osm, canonical_segment_key_pmtiles)
-from .queue import BundleQueue, BundleWriter, QueuedBundle
+from .bundle_queue import BundleQueue, BundleWriter, QueuedBundle
 from .schema import (AlertCategory, BundleHeader, DisengageSource, FactorPrior,
                      ManeuverType, OSM_SOURCEABLE_FACTORS, RouteMode,
                      SCHEMA_NAME, SCHEMA_VERSION, SchemaError, SegmentId,
