@@ -7,8 +7,10 @@ Developer toggle. It samples existing Panda/CAN health at 1 Hz and never sends a
 CAN probe. After three consecutive unhealthy samples, it waits for openpilot to
 be disengaged and car/GPS speed to confirm the vehicle is stopped, then asks the
 managed `pandad` wrapper to run its normal reset/recover path. It does not reboot
-AGNOS or re-engage controls, is limited to three attempts per ignition cycle, and
-has a 60-second retry cooldown. Persistent failures still require physical harness
+AGNOS or re-engage controls. Recovery attempts are intentionally not limited by
+an ignition cycle because hybrid sleep/wake detection is unreliable; a 60-second
+retry cooldown prevents a tight reset loop. Every attempt is emitted to the normal
+logs for later correlation. Persistent failures still require physical harness
 repair or replacement.
 
 Enable **Persistent diagnostic archive** in **Settings → Developer**. While it

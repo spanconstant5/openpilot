@@ -35,12 +35,13 @@ class TestRecoveryPolicy(unittest.TestCase):
       policy = RecoveryPolicy(bad_samples_required=1, cooldown=0)
       self.assertFalse(policy.update(0, unsafe)[0])
 
-  def test_ignition_cycle_resets_limit(self):
-    policy = RecoveryPolicy(bad_samples_required=1, cooldown=0, max_recoveries=1)
+  def test_recovery_attempts_are_not_limited_by_ignition_cycles(self):
+    policy = RecoveryPolicy(bad_samples_required=1, cooldown=0)
     self.assertTrue(policy.update(0, sample(bus_fault=True))[0])
-    self.assertFalse(policy.update(1, sample(bus_fault=True))[0])
+    self.assertTrue(policy.update(1, sample(bus_fault=True))[0])
     policy.update(2, sample(ignition_on=False))
     self.assertTrue(policy.update(3, sample(bus_fault=True))[0])
+    self.assertEqual(policy.recoveries, 3)
 
   def test_healthy_sample_clears_debounce(self):
     policy = RecoveryPolicy(bad_samples_required=2, cooldown=0)
