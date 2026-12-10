@@ -115,6 +115,9 @@ def toyota_speed_sign_logging(started: bool, params: Params, CP: car.CarParams) 
 def diagnostic_archive(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool("DiagnosticArchiveEnabled")
 
+def panda_auto_recovery(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool("PandaAutoRecoveryEnabled")
+
 def or_(*fns):
   return lambda *args: operator.or_(*(fn(*args) for fn in fns))
 
@@ -157,6 +160,7 @@ procs = [
   PythonProcess("dmonitoringd", "openpilot.selfdrive.monitoring.dmonitoringd", driverview, enabled=(WEBCAM or not PC)),
   PythonProcess("qcomgpsd", "openpilot.system.qcomgpsd.qcomgpsd", qcomgps, enabled=COMMA_HARDWARE),
   PythonProcess("pandad", "openpilot.selfdrive.pandad.pandad", always_run),
+  PythonProcess("pandarecoveryd", "openpilot.system.diagnostics.panda_recoveryd", panda_auto_recovery),
   PythonProcess("tss3oracled", "openpilot.selfdrive.car.toyota_tss3_oracle_auto", tss3_oracle_auto),
   PythonProcess("paramsd", "openpilot.selfdrive.locationd.paramsd", only_onroad),
   PythonProcess("lagd", "openpilot.selfdrive.locationd.lagd", only_onroad),

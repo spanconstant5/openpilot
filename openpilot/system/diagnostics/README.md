@@ -1,5 +1,16 @@
 # Persistent archive and extended harness diagnostics
 
+## Optional Panda communication recovery
+
+**Panda Communication Auto-Recovery (Experimental)** is a separate, default-off
+Developer toggle. It samples existing Panda/CAN health at 1 Hz and never sends a
+CAN probe. After three consecutive unhealthy samples, it waits for openpilot to
+be disengaged and car/GPS speed to confirm the vehicle is stopped, then asks the
+managed `pandad` wrapper to run its normal reset/recover path. It does not reboot
+AGNOS or re-engage controls, is limited to three attempts per ignition cycle, and
+has a 60-second retry cooldown. Persistent failures still require physical harness
+repair or replacement.
+
 Enable **Persistent diagnostic archive** in **Settings → Developer**. While it
 is enabled, `diagnosticd` retains the existing loggerd artifacts (including
 rlogs, qlogs, and camera files) plus system logs under `/data/diagnostics`.
