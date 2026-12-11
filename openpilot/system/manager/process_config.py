@@ -109,6 +109,9 @@ def tss3_oracle_auto(started: bool, params: Params, CP: car.CarParams) -> bool:
   # not reliable enough to guarantee the EPS returns to application mode.
   return False
 
+def tss3_postdrive_reboot(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool("Tss3PostDriveReboot")
+
 def toyota_speed_sign_logging(started: bool, params: Params, CP: car.CarParams) -> bool:
   return started and CP.brand == "toyota"
 
@@ -162,6 +165,7 @@ procs = [
   PythonProcess("pandad", "openpilot.selfdrive.pandad.pandad", always_run),
   PythonProcess("pandarecoveryd", "openpilot.system.diagnostics.panda_recoveryd", panda_auto_recovery),
   PythonProcess("tss3oracled", "openpilot.selfdrive.car.toyota_tss3_oracle_auto", tss3_oracle_auto),
+  PythonProcess("postdriverebootd", "openpilot.system.postdrive_rebootd", tss3_postdrive_reboot),
   PythonProcess("paramsd", "openpilot.selfdrive.locationd.paramsd", only_onroad),
   PythonProcess("lagd", "openpilot.selfdrive.locationd.lagd", only_onroad),
   PythonProcess("ubloxd", "openpilot.system.ubloxd.ubloxd", ublox, enabled=COMMA_HARDWARE),
