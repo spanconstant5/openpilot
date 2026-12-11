@@ -239,6 +239,18 @@ def _score_evidence(factors: dict[str, FactorEvidence]) -> tuple[float, float]:
   return score, confidence_weight / sum(AV_FACTOR_WEIGHTS.values())
 
 
+def _combine(base: FactorEvidence, extra: FactorEvidence) -> FactorEvidence:
+  """Two measurements of one factor (e.g. road class from the basemap and
+  from seeded OSM tags; turn count from the directions and curve geometry
+  from the seeds): average them by confidence, keep the stronger confidence."""
+  cb = min(1.0, max(0.0, base.confidence))
+  ce = min(1.0, max(0.0, extra.confidence))
+  if cb + ce <= 0:
+    return extra
+  return FactorEvidence((_clamp_score(base.value) * cb + _clamp_score(extra.value) * ce) / (cb + ce),
+                        max(cb, ce), f"{base.detail}; {extra.detail}")
+
+
 def _base_factors(distance: float, maneuvers: int, left_turns: int, complex_maneuvers: int,
                   fractions: tuple[float, ...], coverage: float) -> dict[str, FactorEvidence]:
   factors: dict[str, FactorEvidence] = {}
@@ -269,7 +281,7 @@ def _route_score(index: int, route: dict, mode: RouteMode, classifier: RoadClass
   if evidence_provider is not None:
     for name, evidence in evidence_provider.evidence(route, geometry).items():
       if name in AV_FACTOR_WEIGHTS:
-        factors[name] = evidence
+        factors[name] = _combine(factors[name], evidence) if name in factors else evidence
   av_score, av_confidence = _score_evidence(factors)
 
   # Mode changes how much ETA we will spend on the same explainable AV score.

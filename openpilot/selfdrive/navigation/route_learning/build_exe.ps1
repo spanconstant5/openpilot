@@ -12,6 +12,8 @@
 #   * pyinstaller      — installed on demand below
 #   * zstandard        — optional; bundled if present so the exe writes
 #                         compressed bundles out of the box
+#   * osmium           — pyosmium; powers the default Geofabrik-extract
+#                         source (local multi-core PBF parsing)
 #
 # The exe runs the GUI when launched by double-click, and acts as the
 # original CLI when invoked with `--headless`.
@@ -22,7 +24,7 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Write-Host "[build_exe] Using python: $(python --version)"
 Write-Host "[build_exe] Installing build deps…"
 python -m pip install --upgrade pip | Out-Null
-python -m pip install pyinstaller zstandard | Out-Null
+python -m pip install pyinstaller zstandard osmium | Out-Null
 
 Write-Host "[build_exe] Running PyInstaller…"
 Push-Location $here
@@ -33,6 +35,9 @@ try {
   # --paths:     let the exe find sibling modules (schema.py, osm_seed.py)
   # --hidden-import: zstandard is imported lazily; pin it so PyInstaller
   #                   actually bundles it when present.
+  # --collect-all osmium: pyosmium is a set of native extension modules
+  #                   (osmium._osmium, osmium.io, …) PyInstaller can't
+  #                   discover by static import analysis.
   python -m PyInstaller `
     --onefile `
     --windowed `
@@ -41,6 +46,8 @@ try {
     --name osm_seed `
     --paths "$here" `
     --hidden-import zstandard `
+    --hidden-import osm_extract `
+    --collect-all osmium `
     --collect-submodules tkinter `
     osm_seed_gui.py
 

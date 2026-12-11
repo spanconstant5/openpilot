@@ -105,6 +105,23 @@ class TestSchema(unittest.TestCase):
       with self.assertRaises(SchemaError):
         _schema.encode_header_line(_good_header())
 
+  def test_living_street_prior_not_flagged_as_vin(self):
+    # Regression: the old bare "vin" substring rejected highway=living_street.
+    p = _schema.WayPrior(123, 0, "living_street", 80,
+                         {"road_layout": _schema.FactorPrior(score=20, confidence=95)})
+    self.assertIn(b"living_street", _schema.encode_prior_line(p))
+
+  def test_vin_key_and_vin_shaped_value_rejected(self):
+    orig = _schema.header_to_dict
+    for key, value in (("vin", "x"), ("scorer_version", "1HGCM82633A004352")):
+      def tainted(h, key=key, value=value):
+        d = orig(h)
+        d[key] = value
+        return d
+      with _PatchAttr(_schema, "header_to_dict", tainted):
+        with self.assertRaises(SchemaError, msg=key):
+          _schema.encode_header_line(_good_header())
+
   def test_device_id_deterministic_and_pseudonymous(self):
     key = b"\x01" * 32
     self.assertEqual(derive_device_id(key), derive_device_id(key))

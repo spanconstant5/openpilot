@@ -202,7 +202,9 @@ class BundleWriter:
       return self._sealed_path
     self._closed = True
     if self._stream is not None:
-      self._stream.close()
+      # End the zstd frame WITHOUT closing: stream_writer.close() also
+      # closes the underlying file, and we still need to fsync it.
+      self._stream.flush(zstd.FLUSH_FRAME)
     self._raw.flush()
     os.fsync(self._raw.fileno())
     self._raw.close()

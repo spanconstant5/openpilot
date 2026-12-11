@@ -12,6 +12,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.navigation.av_route import (MODE_NAMES, ProtomapsRoadClassifier, RouteMode, parse_mode,
                                                       route_steps, select_route)
 from openpilot.selfdrive.navigation.helpers import latest_gps_source
+from openpilot.selfdrive.navigation.route_learning.seed_evidence import SeedEvidenceProvider
 from openpilot.selfdrive.navigation.route import along_path, local_meters
 
 REROUTE_DISTANCE = 25
@@ -51,6 +52,14 @@ class RouteEngine:
     self.route_geometry = None  # an (n, 2) array of (longitude, latitude) per step
     self.road_classifier = None
     self.road_classifier_failed = False
+    # Seeded per-road factors (route_learning).  No seed folder → no evidence,
+    # stock scoring.  Caches build in the background so routing never waits.
+    self.seed_evidence = None
+    try:
+      self.seed_evidence = SeedEvidenceProvider(log=lambda m: cloudlog.info(f"navd.seed: {m}"))
+      self.seed_evidence.prewarm()
+    except Exception:
+      cloudlog.exception("navd.seed_evidence_unavailable")
 
     self.recompute_hold = 0
     self.reroute_counter = 0
@@ -145,7 +154,8 @@ class RouteEngine:
       if len(r['routes']):
         classifier = self.get_road_classifier() if self.nav_route_mode != RouteMode.FASTEST and len(r['routes']) > 1 else None
         try:
-          selected_route, selected_score, route_scores = select_route(r['routes'], self.nav_route_mode, classifier)
+          selected_route, selected_score, route_scores = select_route(r['routes'], self.nav_route_mode, classifier,
+                                                                      self.seed_evidence)
         except Exception:
           # A corrupt/unavailable map must never take ordinary navigation down.
           cloudlog.exception("navd.av_route_selection_failed")
@@ -159,6 +169,8 @@ class RouteEngine:
           selected_route, selected_score, route_scores = select_route(r['routes'], self.nav_route_mode, None)
         report = {"selected": selected_score.log_dict(), "candidates": [score.log_dict() for score in route_scores],
                   "mode": MODE_NAMES[self.nav_route_mode]}
+        if self.seed_evidence is not None:
+          report["seed"] = self.seed_evidence.last_stats
         self.params.put("NavRouteScore", report)
         cloudlog.event("navd.route_selected", **report)
         self.route = route_steps(selected_route)

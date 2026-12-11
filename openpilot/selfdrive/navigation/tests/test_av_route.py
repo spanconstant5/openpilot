@@ -135,5 +135,42 @@ class TestAvRouteSelection(unittest.TestCase):
     roads.assert_called_once_with(1, 1)
 
 
+
+class SeedBlendTests(unittest.TestCase):
+  """Seeded per-road factors (route_learning.seed_evidence) feed select_route."""
+
+  def test_shared_factor_is_blended_by_confidence(self):
+    from openpilot.selfdrive.navigation.av_route import _combine
+    combined = _combine(FactorEvidence(100, 1.0, "basemap"), FactorEvidence(40, 0.5, "seed"))
+    self.assertAlmostEqual(combined.value, (100 * 1.0 + 40 * 0.5) / 1.5)
+    self.assertEqual(combined.confidence, 1.0)
+    self.assertIn("seed", combined.detail)
+
+  def test_seed_only_factor_is_added_and_raises_confidence(self):
+    class Seeds:
+      def evidence(self, route, coordinates):
+        return {"traffic_control": FactorEvidence(90, 0.7, "seed"),
+                "maneuver_simplicity": FactorEvidence(20, 0.6, "seed: tight curves")}
+    routes = [candidate(600, 0.01)]
+    _, without, _ = select_route(routes, RouteMode.CHILL, LatitudeClassifier())
+    _, with_seeds, _ = select_route(routes, RouteMode.CHILL, LatitudeClassifier(), Seeds())
+    self.assertIn("traffic_control", with_seeds.factors)
+    self.assertGreater(with_seeds.av_confidence, without.av_confidence)
+    # the curvy-road seed pulls maneuver_simplicity down from the turn-count score
+    self.assertLess(with_seeds.factors["maneuver_simplicity"].value, without.factors["maneuver_simplicity"].value)
+
+  def test_seeds_change_which_route_wins(self):
+    # Two equal-time routes; the seed says route B's roads are much worse.
+    class Seeds:
+      def evidence(self, route, coordinates):
+        bad = route.get("tag") == "b"
+        return {name: FactorEvidence(10 if bad else 95, 0.9, "seed")
+                for name in ("traffic_control", "lane_markings", "maneuver_simplicity")}
+    a, b = candidate(600, 0.01), candidate(600, 0.01)
+    a["tag"], b["tag"] = "a", "b"
+    chosen, _, _ = select_route([b, a], RouteMode.BLENDED, LatitudeClassifier(), Seeds())
+    self.assertEqual(chosen["tag"], "a")
+
+
 if __name__ == "__main__":
   unittest.main()
