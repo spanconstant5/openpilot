@@ -467,13 +467,8 @@ void fill_panda_state(cereal::PandaState::Builder &ps, cereal::PandaState::Panda
   ps.setSbu1Voltage(health.sbu1_voltage_mV / 1000.0f);
   ps.setSbu2Voltage(health.sbu2_voltage_mV / 1000.0f);
   ps.setSoundOutputLevel(health.sound_output_level_pkt);
-  // pre-migration sunnypilot/panda (d38893e15) does not expose the MADS
-  // lateral/longitudinal split; both bits mirror the single CONTROLS_ALLOWED
-  // flag. MADS still works at the base level; the per-axis split is
-  // degraded until opendbc:sun is rebased onto the post-#2508 struct API.
-  bool controls_allowed = (health.flags_pkt & HEALTH_FLAG_CONTROLS_ALLOWED) != 0U;
-  ps.setControlsAllowedLateral(controls_allowed);
-  ps.setControlsAllowedLongitudinal(controls_allowed);
+  ps.setControlsAllowedLateral(health.controls_allowed_sp_pkt & 1);
+  ps.setControlsAllowedLongitudinal((health.controls_allowed_sp_pkt >> 1) & 1);
 }
 
 void fill_panda_can_state(cereal::PandaState::PandaCanState::Builder &cs, const can_health_t &can_health) {
