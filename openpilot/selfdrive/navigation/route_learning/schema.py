@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 from dataclasses import dataclass, field, asdict
 from enum import IntEnum
 from typing import Any, Iterable
@@ -161,8 +162,9 @@ TIME_BUCKET_ALLOWED_KEYS = {"weekday", "hour"}
 # is a belt-and-suspenders check on top of the allowlist in case a future enum
 # value or detail string gets smuggled through.
 BANNED_SUBSTRINGS = (
-  # VIN first chars (WMI) — crude but cheap
-  "vin",
+  # A "vin" JSON key.  Matched quoted: a bare "vin" substring also hits
+  # legitimate OSM values such as highway=living_street.
+  '"vin"',
   # destination identifiers / addresses
   "destination", "address", "street_name", "place_name",
   # raw location
@@ -184,11 +186,20 @@ def _assert_keys(value: dict, allowed: Iterable[str], where: str) -> None:
     raise SchemaError(f"{where}: disallowed keys {sorted(extra)}")
 
 
+# A VIN-shaped value smuggled under any key: 17 chars from the VIN alphabet
+# (no I/O/Q), mixing letters and digits.  Checked case-insensitively.
+_VIN_RE = re.compile(r"(?<![A-Za-z0-9])(?=[A-HJ-NPR-Za-hj-npr-z0-9]*[0-9])"
+                     r"(?=[A-HJ-NPR-Za-hj-npr-z0-9]*[A-HJ-NPR-Za-hj-npr-z])"
+                     r"[A-HJ-NPR-Za-hj-npr-z0-9]{17}(?![A-Za-z0-9])")
+
+
 def _assert_no_banned(line: str) -> None:
   lower = line.lower()
   for banned in BANNED_SUBSTRINGS:
     if banned in lower:
       raise SchemaError(f"serialized line contains banned substring {banned!r}")
+  if _VIN_RE.search(line):
+    raise SchemaError("serialized line contains a VIN-shaped value")
 
 
 def header_to_dict(header: BundleHeader) -> dict[str, Any]:
@@ -247,11 +258,12 @@ def encode_record_line(visit: SegmentVisit) -> bytes:
 # Factor priors are a subset of AV_FACTOR_WEIGHTS (see av_route.py).  Only
 # OSM-visible factors appear here; ``historical_reliability`` is Layer 2
 # only, and ``dynamic_conditions`` belongs to a live feed if we ever add
-# one.
+# one.  The last three come from node analysis + geometry (osm_factors.py)
+# and only the PBF extract source produces them; Overpass seeds carry the
+# first two.
 # ---------------------------------------------------------------------------
-OSM_SOURCEABLE_FACTORS = ("road_layout", "lane_markings")
-# Future expansions when node analysis + geometry curvature land:
-#   "traffic_control", "maneuver_simplicity", "lane_change_simplicity"
+OSM_SOURCEABLE_FACTORS = ("road_layout", "lane_markings", "traffic_control",
+                          "maneuver_simplicity", "lane_change_simplicity")
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,8 @@
 """Queue atomicity, quota eviction, and reboot recovery (stdlib unittest)."""
 from __future__ import annotations
 
+import base64
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -28,6 +30,16 @@ class TestQueue(unittest.TestCase):
       ready = q.list_ready()
       self.assertEqual(len(ready), 1)
       self.assertEqual(ready[0].bundle_id, bid)
+      # Regression: with zstandard present, seal() used to close the file
+      # before fsync.  The sealed bundle must decompress to what was written.
+      data = ready[0].path.read_bytes()
+      try:
+        import zstandard
+      except ImportError:
+        self.assertEqual(data, b"hello\n")
+      else:
+        with zstandard.ZstdDecompressor().stream_reader(__import__("io").BytesIO(data)) as r:
+          self.assertEqual(r.read(), b"hello\n")
       self.assertGreater(ready[0].size, 0)
 
   def test_aborted_write_leaves_no_ready_file(self):
@@ -67,15 +79,19 @@ class TestQueue(unittest.TestCase):
       self.assertEqual(len(q.list_done()), 1)
 
   def test_quota_evicts_done_before_ready(self):
+    # Incompressible payloads (~450 B even after zstd) so the 1 KiB quota is
+    # really exceeded whether or not zstandard is installed.
+    def payload() -> bytes:
+      return base64.b64encode(os.urandom(450)) + b"\n"
     with _TempRoot() as root:
       q = BundleQueue(root, quota_bytes=1024)
       with q.open_writer(q.new_bundle_id()) as w:
-        w.write_line(b"a" * 400 + b"\n")
+        w.write_line(payload())
       q.mark_uploaded(q.list_ready()[0])
       with q.open_writer(q.new_bundle_id()) as w:
-        w.write_line(b"b" * 400 + b"\n")
+        w.write_line(payload())
       with q.open_writer(q.new_bundle_id()) as w:
-        w.write_line(b"c" * 400 + b"\n")
+        w.write_line(payload())
       # The done/ copy should be gone; a ready/ bundle should remain.
       self.assertEqual(q.list_done(), [])
       self.assertGreaterEqual(len(q.list_ready()), 1)

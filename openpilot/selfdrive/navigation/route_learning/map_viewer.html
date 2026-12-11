@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Route-learning map editor</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<style>
+  :root { --bg:#0f141a; --panel:#18202a; --line:#2a3542; --ink:#e6edf3; --muted:#8b98a5; --accent:#4cc2ff; --warn:#ffb454; --bad:#ff6b6b; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); font:13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  #app { display:flex; height:100%; }
+  #side { width:330px; min-width:330px; display:flex; flex-direction:column; border-right:1px solid var(--line); background:var(--panel); }
+  #side header { padding:12px 14px 8px; border-bottom:1px solid var(--line); }
+  #side h1 { font-size:15px; margin:0 0 6px; }
+  .row { display:flex; gap:6px; align-items:center; }
+  input[type=text], input[type=number], select { background:var(--bg); color:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px 6px; font:inherit; }
+  input[type=text] { flex:1; min-width:0; }
+  button { background:#24303d; color:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px 10px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.primary { background:var(--accent); color:#06121b; border-color:var(--accent); font-weight:600; }
+  .muted { color:var(--muted); }
+  .section { padding:10px 14px; border-bottom:1px solid var(--line); }
+  .section h2 { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 6px; font-weight:600; }
+  #files { flex:1; overflow:auto; padding:4px 0; }
+  .set { padding:6px 14px 2px; color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+  .file { padding:5px 14px 5px 22px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; }
+  .file:hover { background:#1f2935; }
+  .file.active { background:#203447; box-shadow:inset 3px 0 var(--accent); }
+  .file .n { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #legend .bin { display:flex; align-items:center; gap:8px; padding:3px 4px; border-radius:4px; cursor:pointer; user-select:none; }
+  #legend .bin:hover { background:#1f2935; }
+  #legend .bin.off { opacity:.35; }
+  #legend .sw { width:26px; height:6px; border-radius:3px; flex:none; }
+  #legend .cnt { margin-left:auto; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .sw.dash { background:repeating-linear-gradient(90deg, var(--ink) 0 6px, transparent 6px 10px) !important; height:3px; }
+  .sw.excl { background:repeating-linear-gradient(90deg, #7d8590 0 2px, transparent 2px 6px) !important; height:3px; }
+  #map { flex:1; background:#0b0f14; }
+  .tiles-dark { filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.35); }
+  .tiles-muted { filter:grayscale(.85) brightness(.95) contrast(.85); }
+  #status { padding:8px 14px; border-top:1px solid var(--line); min-height:36px; }
+  #savebar { display:flex; gap:6px; align-items:center; }
+  #dirty { color:var(--warn); }
+  #hover { position:absolute; z-index:1000; pointer-events:none; background:rgba(15,20,26,.92); border:1px solid var(--line); border-radius:4px; padding:4px 8px; display:none; white-space:nowrap; }
+  #editor { position:absolute; right:12px; top:12px; max-height:calc(100% - 24px); overflow:auto; z-index:1000; width:340px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px; display:none; box-shadow:0 6px 24px rgba(0,0,0,.4); }
+  #editor h3 { margin:0 0 2px; font-size:14px; }
+  #editor .grid { display:grid; grid-template-columns:118px 1fr 50px; gap:4px 8px; align-items:center; margin:10px 0; }
+  #editor .fname { font-weight:600; }
+  #editor .fname.none { color:var(--muted); font-weight:400; }
+  #editor .sub { color:var(--muted); font-size:11px; padding-left:10px; }
+  #editor .wt { color:var(--muted); font-size:11px; font-weight:400; }
+  #evidence { font-size:12px; margin-top:8px; border-top:1px solid var(--line); padding-top:6px; }
+  #evidence div { display:flex; justify-content:space-between; gap:8px; }
+  #editor input[type=range] { width:100%; accent-color:var(--accent); }
+  #editor .orig { font-size:11px; }
+  #editor .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .big { font-size:22px; font-weight:700; }
+  a { color:var(--accent); }
+  .err { color:var(--bad); }
+  kbd { border:1px solid var(--line); border-radius:3px; padding:0 4px; font-size:11px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <header>
+      <h1>Route-learning map editor</h1>
+      <div class="row"><input id="root" type="text" spellcheck="false" title="Folder that holds seed sets"><button id="rootBtn">Open</button></div>
+      <div class="muted" id="rootInfo" style="margin-top:4px"></div>
+    </header>
+    <div id="files"></div>
+    <div class="section">
+      <h2>Colour by</h2>
+      <select id="metric" style="width:100%"></select>
+    </div>
+    <div class="section" id="legend"><h2>Legend <span class="muted" style="text-transform:none;letter-spacing:0">— click to show/hide</span></h2><div id="bins"></div></div>
+    <div class="section">
+      <h2>Find</h2>
+      <div class="row"><input id="find" type="text" placeholder="OSM way id" spellcheck="false"><button id="findBtn">Go</button></div>
+      <label class="row muted" style="margin-top:6px"><input id="onlyEdited" type="checkbox"> show only edited / excluded roads</label>
+    </div>
+    <div id="status">
+      <div id="savebar"><button id="saveBtn" class="primary" disabled>Save</button><button id="discardBtn" disabled>Discard</button><span id="dirty"></span></div>
+      <div id="msg" class="muted" style="margin-top:4px"></div>
+    </div>
+  </aside>
+  <div id="map"></div>
+</div>
+<div id="hover"></div>
+<div id="editor">
+  <div class="row" style="justify-content:space-between"><h3 id="edTitle"></h3><button id="edClose" title="Close (Esc)">✕</button></div>
+  <div class="muted" id="edSub"></div>
+  <div class="row" style="margin-top:8px;gap:12px"><div><div class="muted">Overall</div><div class="big" id="edOverall"></div></div><div id="edFlags" class="muted"></div></div>
+  <div class="grid" id="edGrid"></div>
+  <label class="row"><input id="e_x" type="checkbox"> Exclude this road (no seed data for it)</label>
+  <div class="orig muted" id="edOrig"></div>
+  <div class="actions"><button id="edReset">Reset to seeder values</button><button id="edUndo">Undo unsaved</button><a id="edOsm" target="_blank" rel="noopener noreferrer" style="margin-left:auto;align-self:center">view on OSM ↗</a></div>
+  <div id="evidence"></div>
+</div>
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.hash.slice(1)).get("token") || "";
+history.replaceState(null, "", location.pathname);  // keep the token out of the address bar
+const BINS = [
+  {lo:0,  hi:20,  color:"#d73027"}, {lo:20, hi:40, color:"#fc8d59"}, {lo:40, hi:60, color:"#fee08b"},
+  {lo:60, hi:80,  color:"#91cf60"}, {lo:80, hi:101, color:"#1a9850"}];
+const EXCLUDED_COLOR = "#7d8590", NODATA_COLOR = "#4a5866";
+const WIDTH = {motorway:5, trunk:4.5, primary:4, secondary:3.5, tertiary:3, motorway_link:3, trunk_link:3, primary_link:2.5, secondary_link:2.5, tertiary_link:2.2};
+const LABEL = {road_layout:"Road layout", lane_markings:"Lane markings", traffic_control:"Traffic control",
+               maneuver_simplicity:"Curves / maneuvers", lane_change_simplicity:"Lane changes"};
+const HINT = {road_layout:"road class, surface", lane_markings:"class, lane_markings, lanes, surface",
+              traffic_control:"signals, signs, crossings, junctions per km",
+              maneuver_simplicity:"tightest curve vs design speed", lane_change_simplicity:"lanes, turn lanes, ramps"};
+const EVIDENCE = [["signal","Traffic signals"],["signal_crossing","Signalled ped. crossings"],["stop","Stop signs"],
+  ["all_way_stop","All-way stops"],["give_way","Yield signs"],["crossing","Unsignalled crossings"],["rail_crossing","Rail crossings"],
+  ["mini_roundabout","Mini-roundabouts"],["junctions","Uncontrolled junctions"],["min_radius_m","Tightest curve radius (m)"],
+  ["peak_lat_accel","Peak lateral accel (m/s²)"],["tight_corner","Tight corner (<25 m)"],["speed_mph","Design speed (mph)"],
+  ["speed_src","Speed from"],["lanes_dir","Lanes per direction"]];
+
+const S = { root:"", sets:[], file:null, doc:null, F:null, factors:[], weights:{}, rows:new Map(), layers:new Map(),
+            pending:new Map(), hidden:new Set(), metric:"overall", selected:null, onlyEdited:false };
+
+async function api(path, body) {
+  const opt = { headers:{"X-Editor-Token":TOKEN} };
+  if (body !== undefined) { opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  const j = await r.json().catch(() => ({error:`HTTP ${r.status}`}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+const $ = id => document.getElementById(id);
+const msg = (t, err) => { $("msg").textContent = t; $("msg").className = err ? "err" : "muted"; };
+const fmt = n => n == null ? "" : n.toLocaleString();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- map ------------------------------------------------------------------
+const map = L.map("map", { preferCanvas:true, zoomControl:true, worldCopyJump:true }).setView([41.88, -87.65], 10);
+const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors';
+const osmTiles = cls => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, className:cls, attribution:OSM_ATTR});
+const bases = {
+  "OpenStreetMap (dark)": osmTiles("tiles-dark"),
+  "OpenStreetMap": osmTiles("tiles-light"),
+  "OpenStreetMap (muted)": osmTiles("tiles-muted"),
+  "No basemap": L.layerGroup(),
+};
+let baseName = localStorage.getItem("rl-basemap");
+if (!bases[baseName]) baseName = "OpenStreetMap (dark)";
+bases[baseName].addTo(map);
+L.control.layers(bases, null, {position:"topleft"}).addTo(map);
+map.on("baselayerchange", e => localStorage.setItem("rl-basemap", e.name));
+L.control.scale({imperial:true, metric:true}).addTo(map);
+const renderer = L.canvas({ padding:0.4, tolerance:5 });
+const roadLayer = L.layerGroup().addTo(map);
+
+// ---- scores ---------------------------------------------------------------
+function current(id) {           // effective values: saved row overlaid with the unsaved edit
+  const row = S.rows.get(id), F = S.F;
+  const seeded = row[F.orig] || row[F.f];                 // what the seeder wrote
+  let f = row[F.f].map(sc => sc ? [...sc] : null), x = row[F.x];
+  const p = S.pending.get(id);
+  if (p) {
+    if (p.reset) { f = seeded.map(sc => sc ? [...sc] : null); x = 0; }
+    for (const [name, sc] of Object.entries(p.set || {})) f[S.factors.indexOf(name)] = sc ? [...sc] : null;
+    if ("x" in p) x = p.x;
+  }
+  return { f, x, seeded, ed: (x || !same(f, seeded)) ? 1 : 0 };
+}
+function overall(f) {            // av_route: sum(w*conf*score) / sum(w*conf)
+  let num = 0, den = 0;
+  S.factors.forEach((n, i) => { const sc = f[i]; if (!sc) return; const w = (S.weights[n] || 0) * sc[1] / 100; num += w * sc[0]; den += w; });
+  return den > 0 ? Math.round(num / den) : null;
+}
+function meanConf(f) {
+  let num = 0, den = 0;
+  S.factors.forEach((n, i) => { const sc = f[i]; const w = S.weights[n] || 0; den += w; if (sc) num += w * sc[1]; });
+  return den > 0 ? Math.round(num / den) : null;
+}
+function metricValue(v) {
+  if (S.metric === "overall") return overall(v.f);
+  if (S.metric === "conf") return meanConf(v.f);
+  const sc = v.f[S.factors.indexOf(S.metric)];
+  return sc ? sc[0] : null;
+}
+const binOf = val => val == null ? "n" : BINS.findIndex(b => val >= b.lo && val < b.hi);
+
+function styleFor(id) {
+  const v = current(id), row = S.rows.get(id), F = S.F;
+  const w = (WIDTH[row[F.hw]] || 2) * (map.getZoom() >= 15 ? 1.3 : map.getZoom() <= 11 ? 0.7 : 1);
+  const unsaved = S.pending.has(id), sel = S.selected === id;
+  if (v.x) return { color:EXCLUDED_COLOR, weight:w, opacity:.8, dashArray:"2 6" };
+  const b = binOf(metricValue(v));
+  const color = sel ? "#ffffff" : (b === "n" ? NODATA_COLOR : BINS[b].color);
+  return { color, weight: sel ? w + 3 : w, opacity: .95, dashArray: (v.ed || unsaved) ? "8 5" : null };
+}
+function visible(id) {
+  const v = current(id);
+  if (S.onlyEdited && !(v.ed || S.pending.has(id))) return false;
+  if (v.x) return !S.hidden.has("x");
+  return !S.hidden.has(binOf(metricValue(v)));
+}
+
+// ---- drawing --------------------------------------------------------------
+function drawAll() {
+  roadLayer.clearLayers();
+  S.layers.clear();
+  const F = S.F;
+  for (const [id, row] of S.rows) {
+    const c = row[F.coords], ll = [];
+    for (let i = 0; i + 1 < c.length; i += 2) ll.push([c[i + 1], c[i]]);
+    if (ll.length < 2) continue;
+    const pl = L.polyline(ll, { renderer, interactive:true, ...styleFor(id) });
+    pl._wid = id;
+    pl.on("mouseover", onHover).on("mouseout", () => { $("hover").style.display = "none"; })
+      .on("mousemove", e => moveHover(e.originalEvent)).on("click", e => { L.DomEvent.stop(e); select(id); });
+    S.layers.set(id, pl);
+    if (visible(id)) pl.addTo(roadLayer);
+  }
+  updateLegend();
+}
+function restyle(id) {
+  const pl = S.layers.get(id);
+  if (!pl) return;
+  pl.setStyle(styleFor(id));
+  const on = roadLayer.hasLayer(pl), want = visible(id);
+  if (want && !on) pl.addTo(roadLayer); else if (!want && on) roadLayer.removeLayer(pl);
+}
+function restyleAll() { for (const id of S.layers.keys()) restyle(id); updateLegend(); }
+map.on("zoomend", () => { if (S.doc) restyleAll(); });
+
+function metricLabel() {
+  if (S.metric === "overall") return "Overall (route-scorer weights)";
+  if (S.metric === "conf") return "Confidence (weighted mean)";
+  return LABEL[S.metric] || S.metric;
+}
+function buildMetricSelect() {
+  const opts = [["overall", "Overall — route-scorer weighting of all factors"]];
+  for (const n of S.factors) opts.push([n, `${LABEL[n] || n} (weight ${(S.weights[n] || 0).toFixed(2)})`]);
+  opts.push(["conf", "Confidence — how much evidence the seed has"]);
+  $("metric").innerHTML = opts.map(([v, t]) => `<option value="${v}"${v === S.metric ? " selected" : ""}>${esc(t)}</option>`).join("");
+}
+function updateLegend() {
+  const counts = BINS.map(() => 0); let excl = 0, edited = 0, nodata = 0;
+  for (const id of S.rows.keys()) {
+    const v = current(id);
+    if (v.ed) edited++;
+    if (v.x) { excl++; continue; }
+    const b = binOf(metricValue(v));
+    if (b === "n") nodata++; else counts[b]++;
+  }
+  const h = [];
+  BINS.forEach((b, i) => h.push(`<div class="bin${S.hidden.has(i) ? " off" : ""}" data-bin="${i}"><span class="sw" style="background:${b.color}"></span>${b.lo}–${Math.min(b.hi, 100)}<span class="cnt">${fmt(counts[i])}</span></div>`));
+  if (nodata) h.push(`<div class="bin${S.hidden.has("n") ? " off" : ""}" data-bin="n"><span class="sw" style="background:${NODATA_COLOR}"></span>No data for this factor<span class="cnt">${fmt(nodata)}</span></div>`);
+  h.push(`<div class="bin${S.hidden.has("x") ? " off" : ""}" data-bin="x"><span class="sw excl"></span>Excluded<span class="cnt">${fmt(excl)}</span></div>`);
+  h.push(`<div class="bin" style="cursor:default"><span class="sw dash"></span>Edited (dashed)<span class="cnt">${fmt(edited)}</span></div>`);
+  h.push(`<div class="muted" style="margin-top:6px">${esc(metricLabel())} · line width = road class</div>`);
+  $("bins").innerHTML = h.join("");
+  for (const el of $("bins").querySelectorAll("[data-bin]")) el.onclick = () => {
+    const d = el.dataset.bin, k = (d === "x" || d === "n") ? d : +d;
+    S.hidden.has(k) ? S.hidden.delete(k) : S.hidden.add(k);
+    restyleAll();
+  };
+}
+
+// ---- hover + edit panel ---------------------------------------------------
+function onHover(e) {
+  const id = e.target._wid, row = S.rows.get(id), v = current(id), F = S.F;
+  const parts = S.factors.map((n, i) => v.f[i] ? `${(LABEL[n] || n).split(" ")[0].toLowerCase()} ${v.f[i][0]}` : null).filter(Boolean);
+  $("hover").innerHTML = `<b>${esc(row[F.hw].replace("_", " "))}</b> · way ${id} · ${fmt(row[F.len])} m${row[F.oneway] ? " · one-way" : ""}<br>` +
+    (v.x ? "excluded" : `overall <b>${overall(v.f) ?? "—"}</b> · ${esc(parts.join(" · "))}`) +
+    (v.ed || S.pending.has(id) ? ` · <span style="color:var(--warn)">${S.pending.has(id) ? "unsaved" : "edited"}</span>` : "");
+  $("hover").style.display = "block";
+  moveHover(e.originalEvent);
+}
+function moveHover(ev) { const h = $("hover"); h.style.left = (ev.clientX + 14) + "px"; h.style.top = (ev.clientY + 12) + "px"; }
+
+function buildEditorGrid() {
+  const h = [];
+  S.factors.forEach((n, i) => {
+    h.push(`<span class="fname" id="lab_${i}" title="${esc(HINT[n] || "")}">${esc(LABEL[n] || n)} <span class="wt">${(S.weights[n] || 0).toFixed(2)}</span></span>` +
+           `<input id="es_${i}" type="range" min="0" max="100"><input id="ns_${i}" type="number" min="0" max="100">` +
+           `<span class="sub">confidence</span><input id="ec_${i}" type="range" min="0" max="100"><input id="nc_${i}" type="number" min="0" max="100">`);
+  });
+  $("edGrid").innerHTML = h.join("");
+  S.factors.forEach((n, i) => {
+    const push = () => stage({ set: { [n]: [+$("ns_" + i).value, +$("nc_" + i).value] } });
+    const clamp = el => { el.value = Math.max(0, Math.min(100, Math.round(+el.value || 0))); };
+    $("es_" + i).addEventListener("input", e => { $("ns_" + i).value = e.target.value; push(); });
+    $("ec_" + i).addEventListener("input", e => { $("nc_" + i).value = e.target.value; push(); });
+    $("ns_" + i).addEventListener("change", e => { clamp(e.target); $("es_" + i).value = e.target.value; push(); });
+    $("nc_" + i).addEventListener("change", e => { clamp(e.target); $("ec_" + i).value = e.target.value; push(); });
+  });
+}
+function select(id) {
+  const prev = S.selected; S.selected = id;
+  if (prev != null) restyle(prev);
+  if (id == null) { $("editor").style.display = "none"; return; }
+  restyle(id);
+  const pl = S.layers.get(id); if (pl) pl.bringToFront();
+  fillEditor();
+  $("editor").style.display = "block";
+}
+function fillEditor() {
+  const id = S.selected, row = S.rows.get(id), v = current(id), F = S.F;
+  $("edTitle").textContent = row[F.hw].replace("_", " ") + (row[F.oneway] ? " (one-way)" : "");
+  $("edSub").textContent = `way ${id} · ${fmt(row[F.len])} m`;
+  const ov = overall(v.f);
+  $("edOverall").textContent = v.x || ov == null ? "—" : ov;
+  $("edOverall").style.color = v.x || ov == null ? EXCLUDED_COLOR : BINS[binOf(ov)].color;
+  $("edFlags").innerHTML = [v.x ? "excluded" : "", v.ed && !v.x ? "edited" : "", S.pending.has(id) ? '<span style="color:var(--warn)">unsaved</span>' : ""].filter(Boolean).join(" · ");
+  S.factors.forEach((n, i) => {
+    const sc = v.f[i] || [0, 0];
+    $("es_" + i).value = $("ns_" + i).value = sc[0];
+    $("ec_" + i).value = $("nc_" + i).value = sc[1];
+    $("lab_" + i).className = "fname" + (v.f[i] ? "" : " none");
+  });
+  $("e_x").checked = !!v.x;
+  const diff = S.factors.map((n, i) => same(v.f[i], v.seeded[i]) ? null :
+    `${LABEL[n] || n} ${v.seeded[i] ? v.seeded[i][0] + " (" + v.seeded[i][1] + "%)" : "none"}`).filter(Boolean);
+  $("edOrig").textContent = diff.length ? "Seeder values: " + diff.join(", ") : (v.x ? "" : "Values are the seeder's.");
+  $("edReset").disabled = !v.ed;
+  $("edUndo").disabled = !S.pending.has(id);
+  $("edOsm").href = `https://www.openstreetmap.org/way/${id}`;
+  const a = row[F.attrs] || {};
+  const ev = EVIDENCE.filter(([k]) => a[k] != null).map(([k, t]) => `<div><span class="muted">${esc(t)}</span><span>${esc(a[k])}</span></div>`);
+  $("evidence").innerHTML = ev.length ? `<div class="muted" style="margin-bottom:2px">Evidence from OSM</div>${ev.join("")}` : "";
+}
+function stage(changes) {
+  const id = S.selected; if (id == null) return;
+  const prev = S.pending.get(id) || {};
+  const p = { ...prev, ...changes, set: { ...(prev.set || {}), ...(changes.set || {}) } };
+  S.pending.set(id, p);
+  const row = S.rows.get(id), F = S.F, v = current(id);
+  if (same(v.f, row[F.f]) && !!v.x === !!row[F.x]) S.pending.delete(id);   // back to the saved state
+  restyle(id); fillEditor(); updateDirty(); updateLegend();
+}
+$("e_x").addEventListener("change", e => stage({x: e.target.checked ? 1 : 0}));
+$("edReset").onclick = () => { S.pending.set(S.selected, {reset:true}); stage({}); };
+$("edUndo").onclick = () => { S.pending.delete(S.selected); restyle(S.selected); fillEditor(); updateDirty(); updateLegend(); };
+$("edClose").onclick = () => select(null);
+map.on("click", () => select(null));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") select(null);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (S.pending.size) save(); }
+});
+
+function updateDirty() {
+  const n = S.pending.size;
+  $("dirty").textContent = n ? `${n} unsaved change${n === 1 ? "" : "s"}` : "";
+  $("saveBtn").disabled = !n; $("discardBtn").disabled = !n;
+}
+async function save() {
+  if (!S.file || !S.pending.size) return;
+  const edits = {};
+  for (const [id, p] of S.pending) {      // send the full effective state: idempotent and simple
+    const v = current(id), set = {};
+    S.factors.forEach((n, i) => { set[n] = v.f[i]; });
+    edits[id] = { reset: !!p.reset, set, x: v.x ? 1 : 0 };
+  }
+  $("saveBtn").disabled = true; msg("Saving…");
+  try {
+    const r = await api("/api/save", { path:S.file, edits });
+    S.pending.clear(); updateDirty();
+    await loadFile(S.file, true);
+    msg(`Saved — bundle rewritten with ${fmt(r.records)} records (${fmt(r.edited)} edited, ${fmt(r.excluded)} excluded roads).`);
+  } catch (err) { msg("Save failed: " + err.message, true); updateDirty(); }
+}
+$("saveBtn").onclick = save;
+$("discardBtn").onclick = () => { if (confirm(`Discard ${S.pending.size} unsaved change(s)?`)) { const ids = [...S.pending.keys()]; S.pending.clear(); ids.forEach(restyle); if (S.selected != null) fillEditor(); updateDirty(); updateLegend(); } };
+window.addEventListener("beforeunload", e => { if (S.pending.size) { e.preventDefault(); e.returnValue = ""; } });
+
+// ---- files ----------------------------------------------------------------
+async function refresh() {
+  try {
+    const st = await api("/api/state");
+    S.root = st.root; S.sets = st.sets; $("root").value = st.root;
+    const nFiles = st.sets.reduce((a, s) => a + s.files.length, 0);
+    $("rootInfo").textContent = !st.exists ? "Folder does not exist yet — run the seeder first." :
+      nFiles ? `${nFiles} map file${nFiles === 1 ? "" : "s"} in ${st.sets.length} set${st.sets.length === 1 ? "" : "s"}` : "No *.map.json files here.";
+    renderFiles();
+  } catch (err) { msg(err.message, true); }
+}
+function renderFiles() {
+  const h = [];
+  for (const s of S.sets) {
+    const meta = [s.radius_km ? `${s.radius_km} km` : "", s.created_unix ? new Date(s.created_unix * 1000).toLocaleDateString() : ""].filter(Boolean).join(" · ");
+    h.push(`<div class="set">${esc(s.folder || "(this folder)")}${meta ? " · " + esc(meta) : ""}</div>`);
+    for (const f of s.files) {
+      const n = f.ways != null ? `${fmt(f.ways)} roads` : `${(f.size / 1e6).toFixed(1)} MB`;
+      h.push(`<div class="file${f.path === S.file ? " active" : ""}" data-path="${esc(f.path)}"><span>${esc(f.name)}</span><span class="n">${n}</span></div>`);
+    }
+  }
+  $("files").innerHTML = h.join("") || '<div class="muted" style="padding:10px 14px">Nothing to show.</div>';
+  for (const el of $("files").querySelectorAll(".file")) el.onclick = () => openFile(el.dataset.path);
+}
+async function openFile(path) {
+  if (path === S.file) return;
+  if (S.pending.size && !confirm(`Discard ${S.pending.size} unsaved change(s) in the current file?`)) return;
+  S.pending.clear(); updateDirty();
+  await loadFile(path, false);
+}
+async function loadFile(path, keepView) {
+  msg("Loading…");
+  try {
+    const doc = await api("/api/map?path=" + encodeURIComponent(path));
+    S.file = path; S.doc = doc; S.F = Object.fromEntries(doc.fields.map((n, i) => [n, i]));
+    S.factors = doc.factors; S.weights = doc.weights || {};
+    if (S.metric !== "overall" && S.metric !== "conf" && !S.factors.includes(S.metric)) S.metric = "overall";
+    buildMetricSelect(); buildEditorGrid();
+    S.rows = new Map(doc.ways.map(r => [r[S.F.id], r]));
+    const keepSel = keepView && S.rows.has(S.selected) ? S.selected : null;
+    S.selected = null; $("editor").style.display = "none";
+    drawAll();
+    if (!keepView && S.layers.size) map.fitBounds(L.featureGroup([...S.layers.values()]).getBounds(), { padding:[20, 20] });
+    if (keepSel != null) select(keepSel);
+    renderFiles();
+    const h = doc.header || {};
+    msg(`${doc.county || doc.bundle}: ${fmt(S.rows.size)} roads, ${fmt(h.record_count)} records` + (h.osm_data_timestamp ? ` · OSM data ${String(h.osm_data_timestamp).slice(0, 10)}` : ""));
+    document.title = `${doc.county || doc.bundle} — route-learning map editor`;
+  } catch (err) { msg("Could not open: " + err.message, true); }
+}
+$("rootBtn").onclick = async () => {
+  if (S.pending.size && !confirm("Discard unsaved changes?")) return;
+  try { await api("/api/root", { root:$("root").value.trim() }); S.file = null; S.pending.clear(); updateDirty(); roadLayer.clearLayers(); S.rows.clear(); S.layers.clear(); select(null); await refresh(); }
+  catch (err) { msg(err.message, true); }
+};
+$("root").addEventListener("keydown", e => { if (e.key === "Enter") $("rootBtn").click(); });
+$("metric").onchange = e => { S.metric = e.target.value; restyleAll(); if (S.selected != null) fillEditor(); };
+$("onlyEdited").onchange = e => { S.onlyEdited = e.target.checked; restyleAll(); };
+$("findBtn").onclick = () => {
+  const id = parseInt($("find").value.replace(/\D/g, ""), 10), pl = S.layers.get(id);
+  if (!pl) { msg(`way ${$("find").value} is not in this file`, true); return; }
+  map.fitBounds(pl.getBounds(), { maxZoom:17, padding:[60, 60] }); select(id);
+};
+$("find").addEventListener("keydown", e => { if (e.key === "Enter") $("findBtn").click(); });
+
+setInterval(() => api("/api/ping", {}).catch(() => msg("Lost connection to the seeder — close this window and reopen the editor.", true)), 20000);
+refresh().then(() => { const f = S.sets.flatMap(s => s.files); if (f.length === 1) openFile(f[0].path); });
+</script>
+</body>
+</html>
