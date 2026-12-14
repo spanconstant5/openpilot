@@ -3,17 +3,20 @@
 A StarPilot (stable) build with the Toyota TSS3 Corolla oracle/signer support
 added.
 
-Based on StarPilot stable through `5ae118400dc20c19eed04bc151069d7c37398967`
-(the newest stable upstream revision available from a public mirror on
-December 2, 2026). StarPilot's GitHub repository was unavailable during this
-check; the official outage fallback announced by StarPilot is
-`install.firestar.link` for stable and `install.firestar.link/testing` for
-testing. Those installers try the original repository first and then the
-maintainer's mirror.
+Based on StarPilot 7.1 stable through `3a144892408f48222ade82d74c083ebe53137439`
+(StarPilotHQ/StarPilot `stable`, 2026-12-12; "Release StarPilot 7.1.0" is
+`b9822a2fc`). Moved from the earlier `5ae118400` base on 2026-12-14. This
+build uses StarPilot's AGNOS 20.8.3 pin. The outage fallback announced by
+StarPilot is `install.firestar.link` for stable.
 
 ## What this branch adds (over StarPilot)
 
-- Toyota TSS3 Corolla signer support carried onto the StarPilot stable base.
+- Toyota TSS3 Corolla signer support carried onto the StarPilot stable base,
+  with the signer fixes shared by the other TSS3 branches (150 ms response
+  timeout, 200 ms disengaged probes plus an immediate probe on RES/SET,
+  retention of a signer proven healthy by signed traffic, the EPS
+  lease-handoff guard, and "Signer Unavailable" split into an entry block
+  plus a `signerLost` takeover alert).
 - `diagnostics`: persistent archive and LAN viewer.
 
 This branch intentionally has no upstream `prebuilt` marker. Its Toyota Panda
