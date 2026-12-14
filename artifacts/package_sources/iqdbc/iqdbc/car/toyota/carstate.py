@@ -65,6 +65,7 @@ class CarState(CarStateBase, IQCarState):
     self.tss3_stock_pcs = False
     self.tss3_signer_responses = []
     self.tss3_signer_available = False
+    self.tss3_signer_control_active = False
     self.tss3_signer_request_rejected = False
     self.tss3_control_request_rejected = False
     self.tss3_request_loss_frames = 0
@@ -79,6 +80,8 @@ class CarState(CarStateBase, IQCarState):
     ret_iq = structs.IQCarState()
 
     ret.signerUnavailable = not self.tss3_signer_available
+
+    ret.signerControlActive = self.tss3_signer_control_active
     responses = cp.vl_all["SIGNER_RESPONSE"]
     self.tss3_signer_responses = [{sig: vals[i] for sig, vals in responses.items()} for i in range(len(responses["SIGNER_SEQUENCE"]))]
     self.tss3_stock_control_request = copy.copy(cp_cam.vl["CONTROL_REQUEST"])
