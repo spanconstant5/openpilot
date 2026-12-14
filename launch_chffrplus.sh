@@ -40,6 +40,30 @@ function set_lite_hw() {
   fi
 }
 
+function iq_attestation_enforced() {
+  [ "$IQ_HWGATE" = "1" ] && return 0
+  [ "$(cat /data/params/d/HardwareAttestationEnforced 2>/dev/null)" = "1" ] && return 0
+  return 1
+}
+
+function iq_emulation_detected() {
+  local model vendor htype f
+  model="$(tr -d '\0' < /sys/firmware/devicetree/base/model 2>/dev/null | tr '[:upper:]' '[:lower:]')"
+  case "$model" in *dummy-virt*|*qemu*) return 0 ;; esac
+  for f in sys_vendor product_name board_vendor bios_vendor; do
+    vendor="$(tr '[:upper:]' '[:lower:]' < "/sys/class/dmi/id/$f" 2>/dev/null)"
+    case "$vendor" in
+      *qemu*|*bochs*|*seabios*|*virtualbox*|*vmware*|*kvm*|*"virtual machine"*|*innotek*) return 0 ;;
+    esac
+  done
+  htype="$(tr '[:upper:]' '[:lower:]' < /sys/hypervisor/type 2>/dev/null)"
+  case "$htype" in
+    *xen*|*kvm*|*vmware*|*hyperv*|*microsoft*|*bhyve*|*uml*|*qemu*|*parallels*|*vbox*|*virtualbox*) return 0 ;;
+  esac
+  awk -F: '{ name=$1; gsub(/[ \t]/,"",name); if (tolower(name)=="flags") { n=split($2,a,/[ \t]+/); for (i=1;i<=n;i++) if (tolower(a[i])=="hypervisor") found=1 } } END { exit (found?0:1) }' /proc/cpuinfo 2>/dev/null && return 0
+  return 1
+}
+
 function install_iq_command() {
   local rc_file="$HOME/.bashrc"
 
@@ -72,13 +96,45 @@ iq() {
 IQFN
 }
 
+function agnos_mark_slot_successful {
+  local errors slot table flags
+  # Legacy abctl can print a slot-write error on stderr and still exit zero.
+  if ! { errors=$(sudo -n abctl --set_success 2>&1 >&3); } 3>&1 || [ -n "$errors" ]; then
+    printf '%s\n' "$errors" >&2
+    return 1
+  fi
+
+  # Both stock abctl versions store the boot slot's flags on /dev/sde.
+  slot=$(abctl --boot_slot) || return 1
+  if [[ "$slot" != _a && "$slot" != _b ]]; then
+    echo "Could not identify the running AGNOS slot." >&2
+    return 1
+  fi
+  table=$(sudo -n partx --raw --noheadings --output NAME,FLAGS /dev/sde) || return 1
+  flags=$(awk -v label="boot$slot" '$1 == label {print $2}' <<< "$table")
+  # Qualcomm GPT bit 54 is successful and bit 55 is unbootable.
+  if [[ ! "$flags" =~ ^0x[[:xdigit:]]{1,16}$ ]] || ! (( (flags & (3 << 54)) == (1 << 54) )); then
+    echo "AGNOS boot$slot is not marked successful and bootable (GPT flags ${flags:-missing})." >&2
+    return 1
+  fi
+  return 0
+}
+
+function agnos_reboot {
+  until sudo -n reboot; do
+    echo "AGNOS reboot request failed. Retrying." >&2
+    sleep "${AGNOS_RETRY_WAIT:-5}"
+  done
+  sleep "${AGNOS_REBOOT_WAIT:-10}"
+}
+
 function agnos_init {
   # On IQ.OS 4.9.9.2+ the root iqpilot-boot-prepare oneshot performs this setup (no owner sudo, verity-safe rootfs); its done flag means skip.
   if [ ! -f /run/iqpilot-boot-prepare.done ]; then
     # TODO: move this to agnos
     sudo -n rm -f /data/etc/NetworkManager/system-connections/*.nmmeta 2>/dev/null || true
 
-    sudo -n abctl --set_success 2>/dev/null || true
+    agnos_mark_slot_successful 2>/dev/null || true
 
     sudo -n chgrp gpu /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0 2>/dev/null || true
     sudo -n chmod 660 /dev/adsprpc-smd /dev/ion /dev/kgsl-3d0 2>/dev/null || true
@@ -92,37 +148,46 @@ function agnos_init {
     fi
   fi
 
-  # Check if AGNOS update is required
-  CURRENT_AGNOS_VERSION=$(< /VERSION)
-  if ! agnos_version_allowed "$CURRENT_AGNOS_VERSION" "$AGNOS_VERSION"; then
-    AGNOS_PY="$DIR/iqpilot/system/hardware/tici/agnos.py"
-    MANIFEST="$DIR/iqpilot/system/hardware/tici/agnos.json"
-    if [ -f /sys/firmware/devicetree/base/model ]; then
-      DEVICE_MODEL="$(tr -d '\0' </sys/firmware/devicetree/base/model)"
-      case "$DEVICE_MODEL" in
-        *"comma tici"*|*"comma three"*)
-          # comma 3 keeps its stock 15.1 bootloaders: comma's 16 abl has a board-id
-          # check that rejects comma 3 ("Unsupported firmware detected"). It still gets
-          # the IQ boot (comma_tici.dtb) + IQ.OS 3.4 system via this hybrid manifest.
-          MANIFEST="$DIR/iqpilot/system/hardware/tici/agnos_tici_15_1.json"
-          ;;
-      esac
-    fi
-    if $AGNOS_PY --verify $MANIFEST; then
-      sudo -n reboot
-    fi
-    # On stock AGNOS the updater picks updater_weston (weston is up), a compiled display binary that
-    # can't get a compositor surface on a first boot, so the IQ.OS flash silently wedges on the comma
-    # logo. There, flash headless via agnos.py --swap (identical download+write+swap, no surface).
-    # On IQ.OS weston is down -> the updater picks updater_magic (DRM), which renders the on-screen
-    # progress prompt fine, so fall through and keep it. This mirrors the updater's own weston check.
-    if systemctl is-active --quiet weston-ready; then
-      if $AGNOS_PY --swap $MANIFEST; then
-        sudo -n reboot
+  if ! agnos_version_allowed "$(< /VERSION)" "$AGNOS_VERSION"; then
+    agnos_update
+  fi
+}
+
+function agnos_update {
+  local agnos_py="$DIR/iqpilot/system/hardware/tici/agnos.py"
+  local manifest="$DIR/iqpilot/system/hardware/tici/agnos.json"
+  local updater_status verify_status
+  if [ -f /sys/firmware/devicetree/base/model ]; then
+    case "$(tr -d '\0' </sys/firmware/devicetree/base/model)" in
+      *"comma tici"*|*"comma three"*)
+        # comma 3 keeps its stock 15.1 bootloaders: comma's 16 abl rejects that board ID.
+        manifest="$DIR/iqpilot/system/hardware/tici/agnos_tici_15_1.json"
+        ;;
+    esac
+  fi
+  while true; do
+    # Verification waits for a flasher that outlived its updater UI.
+    verify_status=0
+    "$agnos_py" --verify "$manifest" || verify_status=$?
+    case "$verify_status" in
+      0) agnos_reboot; return ;;
+      75) sleep "${AGNOS_RETRY_WAIT:-5}"; continue ;; # EX_TEMPFAIL: update state unavailable
+    esac
+    # Legacy Weston boots attempt a headless update before opening the Weston UI.
+    if [ "${1:-}" != --early ] && systemctl is-active --quiet weston-ready; then
+      if "$agnos_py" --swap "$manifest"; then
+        agnos_reboot
+        return
       fi
     fi
-    $DIR/iqpilot/system/hardware/tici/updater $AGNOS_PY $MANIFEST
-  fi
+    updater_status=0
+    "$DIR/iqpilot/system/hardware/tici/updater" "$agnos_py" "$manifest" || updater_status=$?
+    if [ "${1:-}" != --early ]; then
+      return "$updater_status"
+    fi
+    echo "AGNOS updater exited with status $updater_status. Restarting." >&2
+    sleep "${AGNOS_RETRY_WAIT:-5}"
+  done
 }
 
 function launch {
@@ -168,6 +233,22 @@ function launch {
     fi
   fi
 
+  # Migrate stock DRM AGNOS with its own Python before loading the IQ.OS runtime.
+  if [ -f /AGNOS ] && [ -f /VERSION ] && [ -d /run/systemd/system ] &&
+      [ ! -f /run/iqpilot-boot-prepare.done ] && [ "${SKIP_AGNOS:-0}" != 1 ] &&
+      ! grep -Eq '^ID="?void"?$' /etc/os-release 2>/dev/null &&
+      ! agnos_version_allowed "$(< /VERSION)" "$AGNOS_VERSION" &&
+      ! systemctl is-enabled --quiet weston-ready &&
+      ! systemctl is-active --quiet weston-ready; then
+    # The flasher marks the other slot unbootable before writing it.
+    until agnos_mark_slot_successful; do
+      echo "Could not mark the current AGNOS slot successful. Retrying before migration." >&2
+      sleep "${AGNOS_RETRY_WAIT:-5}"
+    done
+    agnos_update --early
+    return
+  fi
+
   # Python env + proprietary runtime sync. Lives in artifacts/runtime/env_sync.sh so updated.py
   # can run the identical steps at update-apply time (offroad, stack idle); by the
   # time this runs at boot it is normally a warm no-op. Real work still lands here
@@ -208,7 +289,9 @@ function launch {
   # be reachable for device recovery.
   # On IQ.OS 4.9.9.2+ the root boot-prepare oneshot already installed+started these; skip the owner-sudo path.
   # Exception: if boot-prepare ran before the checkout existed (first boot after flash), the services weren't started.
-  if [ ! -f /run/iqpilot-boot-prepare.done ] || ! systemctl is-active --quiet hephaestusd.service; then
+  if iq_attestation_enforced && iq_emulation_detected; then
+    echo "IQ.Pilot: emulation detected with hardware attestation enforced; not starting recovery services"
+  elif [ ! -f /run/iqpilot-boot-prepare.done ] || ! systemctl is-active --quiet hephaestusd.service; then
   for service_name in hephaestusd ble-transportd flockd; do
     service_src="$DIR/iqpilot/system/${service_name}.service"
     service_dst="/etc/systemd/system/${service_name}.service"
