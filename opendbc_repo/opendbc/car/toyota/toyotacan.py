@@ -259,7 +259,8 @@ def create_ui_command(packer, steer, chime, left_line, right_line, left_lane_dep
 
 
 def toyota_checksum(address: int, sig, d: bytearray) -> int:
-  length = min(sig.msb // 8 + 1, len(d))
+  # TSS3 frames can carry trailing bytes after the checksum; without a signal, checksum the whole frame
+  length = len(d) if sig is None else min(sig.msb // 8 + 1, len(d))
   s = length
   addr = address
   while addr:
