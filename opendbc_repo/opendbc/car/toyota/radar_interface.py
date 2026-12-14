@@ -4,7 +4,6 @@ from opendbc.car import Bus
 from opendbc.car.structs import RadarData
 from opendbc.car.toyota.values import CAR, DBC, ToyotaFlags, ARS510_RADAR_CAR
 from opendbc.car.toyota.ars510_acc_target import RadarInterface as Ars510AccRadarInterface
-from opendbc.car.toyota.ars510_radar import RadarInterface as Ars510FusedRadarInterface
 from opendbc.car.interfaces import RadarInterfaceBase
 
 TSS3_GEOMETRY_MSGS = [0x180, 0x181, 0x182]
@@ -52,8 +51,7 @@ class RadarInterface(RadarInterfaceBase):
       self.updated_messages = set()
       return
     if CP.carFingerprint in ARS510_RADAR_CAR and CP.flags & ToyotaFlags.ARS510_RADAR and not CP.radarUnavailable:
-      parser = Ars510FusedRadarInterface if CP.flags & ToyotaFlags.ARS510_FUSED else Ars510AccRadarInterface
-      self.ars510 = parser(CP)
+      self.ars510 = Ars510AccRadarInterface(CP)
       self.rcp = None
       return
     if CP.flags & ToyotaFlags.TSS2:
