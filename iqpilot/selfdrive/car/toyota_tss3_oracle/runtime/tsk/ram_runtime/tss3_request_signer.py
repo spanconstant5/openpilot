@@ -44,7 +44,7 @@ FRAGMENT_COUNT = 4
 STATE_SIZE = 0x24
 STATE_MAGIC = 0x4C433841
 STATE_VERSION = 3
-APPLICATION_REAPPEAR_TIMEOUT_SECONDS = 3.0
+APPLICATION_REAPPEAR_TIMEOUT_SECONDS = 6.0
 SIGNER_PROBE_TIMEOUT_SECONDS = 3.0
 SAFE_APPLICATION = bytes.fromhex("0000000880002d4700000000007fff007fff0000c000100032000000")
 
@@ -290,9 +290,9 @@ class RequestSignerSession:
         self.telemetry["source_checkouts"] = {
             name: _checkout_identity(path)
             for name, path in (
-                ("openpilot", root),
-                ("opendbc_repo", root / "opendbc_repo"),
-                ("panda", root / "panda"),
+                ("iqpilot", root),
+                ("iqdbc", root / "artifacts" / "package_sources" / "iqdbc"),
+                ("panda", root / "artifacts" / "package_sources" / "panda"),
             )
         }
 

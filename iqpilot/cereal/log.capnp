@@ -140,6 +140,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     accFaultedHardDecel @103;
     accFaultedHardDecelLateral @104;
     signerUnavailable @105;
+    signerLost @106;
 
     soundsUnavailableDEPRECATED @47;
   }

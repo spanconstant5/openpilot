@@ -99,6 +99,13 @@ class CarSpecificEvents:
 
     return events
 
+  @staticmethod
+  def _intentional_disengagement(CS: structs.CarState, CS_prev: car.CarState) -> bool:
+    cancel = any(b.type == ButtonType.cancel for b in CS.buttonEvents)
+    steering_takeover = CS.steeringDisengage or (CS.steeringPressed and not CS_prev.steeringPressed)
+    cruise_cancel = not CS.cruiseState.enabled and CS_prev.cruiseState.enabled
+    return CS.brakePressed or CS.regenBraking or cancel or steering_takeover or cruise_cancel
+
   def create_common_events(self, CS: structs.CarState, CS_prev: car.CarState):
     events = Events()
 
@@ -130,7 +137,13 @@ class CarSpecificEvents:
     if CS.stockLkas:
       events.add(EventName.stockLkas)
     if getattr(CS, 'signerUnavailable', False):
+      # Availability always gates a new engagement. A critical takeover alert is
+      # reserved for a fresh loss while the Toyota controller actually expected
+      # signed CAN traffic, excluding a simultaneous driver handoff.
       events.add(EventName.signerUnavailable)
+      lost_now = not getattr(CS_prev, 'signerUnavailable', False)
+      if lost_now and getattr(CS, 'signerControlActive', False) and not self._intentional_disengagement(CS, CS_prev):
+        events.add(EventName.signerLost)
     if CS.vEgo > MAX_CTRL_SPEED:
       events.add(EventName.speedTooHigh)
     if CS.cruiseState.nonAdaptive:

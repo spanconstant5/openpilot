@@ -210,6 +210,7 @@ struct CarState {
   cruiseFaultLateralMode @62 :Bool;  # cruise is faulted but lateral control is still active
   carNotReady @95 :Bool;  # car is transiently refusing engagement, not a fault
   signerUnavailable @96 :Bool;  # external SecOC signer is not responding
+  signerControlActive @97 :Bool;  # openpilot expected signed control traffic during the preceding control cycle
   radarDisableFailed @66 :Bool;
   # Physical vehicle odometer in kilometers. Zero means unavailable on this platform.
   odometer @67 :Float64;
