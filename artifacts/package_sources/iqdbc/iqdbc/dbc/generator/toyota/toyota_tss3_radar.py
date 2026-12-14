@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 
 
 def generate():
@@ -65,3 +66,10 @@ BU_: XXX
 """)
 
   return {"toyota_tss3_radar.dbc": "".join(parts)}
+
+
+if __name__ == "__main__":
+  # generator.py runs this script, then builds *_generated.dbc from the .dbc it writes here
+  for name, content in generate().items():
+    with open(os.path.join(os.path.dirname(os.path.realpath(__file__)), name), "w", encoding="utf-8") as f:
+      f.write(content)
