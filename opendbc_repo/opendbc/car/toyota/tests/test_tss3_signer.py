@@ -46,25 +46,29 @@ class TestToyotaTSS3SignerTransport(unittest.TestCase):
     self.t += 10 * MS
     return sends
 
-  def test_probe_tolerates_one_miss_then_times_out_and_recovers(self):
+  def test_probe_misses_keep_health_but_signer_error_revokes_and_recovers(self):
+    # Disengaged probes are diagnostic: the EPS is often silent while stock control owns the
+    # request path, so missed probes must not demote a signer that already answered.
     CS = signer_state()
     self.signer.probe(CS, 1.0, self.t)
     self.signer.receive(signer_state([signer_response(1)]), False, self.t + 20 * MS)
     self.assertTrue(self.signer.available)
 
-    self.t += 1_000 * MS
-    self.signer.probe(CS, 2.0, self.t)
-    self.signer.receive(CS, False, self.t + SIGNER_TIMEOUT_NS + 1)
-    self.assertTrue(self.signer.available)
+    for angle in (2.0, 3.0, 4.0):
+      self.t += 1_000 * MS
+      self.signer.probe(CS, angle, self.t)
+      self.signer.receive(CS, False, self.t + SIGNER_TIMEOUT_NS + 1)
+      self.assertTrue(self.signer.available)
 
+    # an explicit signer error is evidence of a failure
     self.t += 1_000 * MS
-    self.signer.probe(CS, 3.0, self.t)
-    self.signer.receive(CS, False, self.t + SIGNER_TIMEOUT_NS + 1)
+    self.signer.probe(CS, 5.0, self.t)
+    self.signer.receive(signer_state([signer_response(5, status=1)]), False, self.t + 20 * MS)
     self.assertFalse(self.signer.available)
 
     self.t += 1_000 * MS
-    self.signer.probe(CS, 4.0, self.t)
-    self.signer.receive(signer_state([signer_response(4)]), False, self.t + 20 * MS)
+    self.signer.probe(CS, 6.0, self.t)
+    self.signer.receive(signer_state([signer_response(6)]), False, self.t + 20 * MS)
     self.assertTrue(self.signer.available)
 
   def test_probe_if_due_cadence_and_single_in_flight(self):

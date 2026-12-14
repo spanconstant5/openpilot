@@ -132,6 +132,7 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     userBookmark @95;
     userBookmarkNotPaired @104;
     signerUnavailable @107;  # was @105 before StarPilot 7.1 took it for startupCruiseCanceled
+    signerLost @108;
     excessiveActuation @96;
     bigModelLoading @100;
     bigModelFailed @102;
