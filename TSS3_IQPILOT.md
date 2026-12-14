@@ -1,8 +1,10 @@
 # IQPilot Toyota TSS3 test branch
 
 This branch carries the Toyota TSS3 Corolla port and its RAM-resident SecOC
-signer bring-up support on IQPilot. It is based on the source commit that backs
-the IQPilot 1.0c stable release, rather than an IQPilot nightly.
+signer bring-up support on IQPilot. It is based on IQPilot beta `a3dc594`
+(IQ.Pilot Release Commit @ `b9a8fd9`, 2026-12-13, version string 1.0c). The
+port was first made on beta `df99af2` (@ `d140fbd`) and moved forward on
+2026-12-14.
 
 The public `iq` branch is published as a source snapshot because the upstream
 history references two private Git LFS IQVD model objects that cannot be copied
@@ -33,18 +35,26 @@ stationary.
 
 ## Validation recorded for this port
 
-- IQDBC Toyota car tests: 11 passed, 210 subtests passed.
-- IQDBC existing Toyota safety suite: 833 passed, 885 subtests passed.
-- IQPilot signer-kit tests: 8 passed, 5 subtests passed.
-- Panda direct-lease lifecycle tests: 3 passed.
-- Python sources compile successfully. A complete IQPilot hardware build was
-  not available in the x86 development environment.
+Recorded 2026-12-14 on base `a3dc594`, x86 WSL, Python 3.12:
 
-The carried TSS3 safety implementation also passed 63 focused tests (with 8
-expected skips) from the newer port suite after adapting the harness to
-IQPilot's older safety test framework. Five measurement/config assertions in
-that borrowed suite are framework/DBC-version mismatches and are not claimed as
-passing IQPilot tests.
+- IQDBC: DBC generation and the safety library build.
+- IQDBC full suite (car + safety, MISRA excluded): 8672 passed, 37702
+  subtests passed. The unmodified upstream beta passes the same suite
+  (8637 passed), so there are no regressions.
+- IQDBC Toyota car tests: 31 passed (includes 17 TSS3 signer-transport
+  tests). Toyota safety tests: 833 passed.
+- IQPilot: signer-kit, direct-Panda lease, diagnostics, signer event, and
+  car-specific event tests: 37 passed. `test_toyota_tss3_oracle_reporting`
+  imports the UI and needs IQ.Pilot's private raylib binding, so it was not
+  run.
+- Python sources compile; Cap'n Proto schemas load (`signerLost` @106,
+  `CarState.signerControlActive` @97).
+- Native: pandad sources (`pandad.cc`, `panda.cc`, `panda_safety.cc`,
+  `main.cc`, `spi.cc`) pass a C++17 syntax check against freshly generated
+  cereal headers, and the H7 panda firmware (main and body) links with the
+  ported safety. A full on-device SCons build was not run.
+
+Not validated in the vehicle on this base yet.
 
 ## Historical milestone
 
