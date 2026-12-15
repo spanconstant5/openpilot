@@ -11,6 +11,9 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.layouts.training_guide import TrainingGuide
+from openpilot.selfdrive.ui.layouts.settings.tss3_oracle import Tss3OracleBringupDialog
+from openpilot.selfdrive.ui.tss3_oracle_runner import tool_available
+from openpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
 from openpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.multilang import multilang, tr, tr_noop
@@ -59,7 +62,19 @@ class DeviceLayout(Widget):
     self._power_off_btn = dual_button_item(lambda: tr("Reboot"), lambda: tr("Power Off"),
                                            left_callback=self._reboot_prompt, right_callback=self._power_off_prompt)
 
+    self._tss3_oracle_button = button_item(
+      lambda: tr("TSS3 Signer Bringup"),
+      lambda: tr(oracle_ui_state(ui_state.CP.carFingerprint if ui_state.CP is not None else None,
+                                 is_release=False, tool_available=tool_available())[2]),
+      lambda: tr("2025 Corolla TSS3 RAM signer. Arm while the vehicle is fully off and in Park, then press the brake and " +
+                 "POWER normally. The resident is volatile and must be loaded again after the EPS loses power. " +
+                 "No EPS flash writes are performed."),
+      callback=self._on_tss3_oracle_bringup,
+      enabled=lambda: ui_state.is_offroad() and not ui_state.engaged,
+    )
+
     items = [
+      self._tss3_oracle_button,
       text_item(lambda: tr("Dongle ID"), self._params.get("DongleId") or (lambda: tr("N/A"))),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
       self._pair_device_btn,
@@ -79,11 +94,24 @@ class DeviceLayout(Widget):
   def _offroad_transition(self):
     self._power_off_btn.action_item.right_button.set_visible(ui_state.is_offroad())
 
+  @staticmethod
+  def _on_tss3_oracle_bringup():
+    if ui_state.is_offroad():
+      gui_app.push_widget(Tss3OracleBringupDialog())
+
   def _render(self, rect):
     self._scroller.render(rect)
 
   def _update_state(self):
     super()._update_state()
+    fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
+    _, tss3, _ = oracle_ui_state(fingerprint, is_release=False, tool_available=tool_available())
+    # Keep the diagnostic visible even if fingerprinting fails; the action stays
+    # disabled until the Corolla is identified and the kit is present.
+    self._tss3_oracle_button.set_visible(True)
+    self._tss3_oracle_button.action_item.set_enabled(
+      lambda: tss3 and tool_available() and ui_state.is_offroad() and not ui_state.engaged
+    )
     if self._calibration_reset_pending and not calibration_reset.pending:
       self._calibration_reset_pending = False
       self._update_calib_description()

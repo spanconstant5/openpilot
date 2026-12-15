@@ -6,6 +6,10 @@ from openpilot.selfdrive.ui.mici.layouts.settings.network.network_layout import 
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
+from openpilot.selfdrive.ui.mici.layouts.settings.tss3_oracle import Tss3OracleBringupPage
+from openpilot.selfdrive.ui.tss3_oracle_runner import tool_available
+from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 
 
@@ -24,6 +28,14 @@ class SettingsLayout(NavScroller):
     toggles_btn.set_click_callback(lambda: gui_app.push_widget(toggles_panel))
 
     network_panel = NetworkLayoutMici()
+    # Manual RAM-only TSS3 signer, kept at the front of Settings: hybrid sleep/wake
+    # state is too ambiguous for automatic bringup to be the primary path.
+    self._tss3_oracle_button = SettingsBigButton(
+      "signer", "checking vehicle", gui_app.texture("icons_mici/settings/network/new/lock.png", 56, 64),
+      description="Load the volatile 2025 Corolla TSS3 RAM signer without writing EPS flash. Arm while fully off and in Park.",
+    )
+    self._tss3_oracle_button.set_click_callback(self._on_tss3_oracle_bringup)
+
     network_btn = SettingsBigButton("network", "", gui_app.texture("icons_mici/settings/network/wifi_strength_full.png", 76, 56))
     network_btn.set_click_callback(lambda: gui_app.push_widget(network_panel))
 
@@ -41,6 +53,7 @@ class SettingsLayout(NavScroller):
 
     self._scroller.add_widgets([
       toggles_btn,
+      self._tss3_oracle_button,
       network_btn,
       self._device_button,
       software_btn,
@@ -48,6 +61,21 @@ class SettingsLayout(NavScroller):
     ])
 
     self._font_medium = gui_app.font(FontWeight.MEDIUM)
+
+  def _update_state(self):
+    super()._update_state()
+    fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
+    _, tss3, oracle_label = oracle_ui_state(fingerprint, is_release=False, tool_available=tool_available())
+    # Always shown so the status is visible even if fingerprinting fails; the action
+    # stays disabled until the Corolla is identified and the kit is present.
+    self._tss3_oracle_button.set_visible(True)
+    self._tss3_oracle_button.set_enabled(tss3 and tool_available() and ui_state.is_offroad() and not ui_state.engaged)
+    self._tss3_oracle_button.set_value(oracle_label)
+
+  @staticmethod
+  def _on_tss3_oracle_bringup():
+    if ui_state.is_offroad():
+      gui_app.push_widget(Tss3OracleBringupPage())
 
   def show_pairing(self):
     gui_app.push_widget(self)
