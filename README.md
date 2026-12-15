@@ -3,7 +3,8 @@
 The Toyota TSS3 Corolla oracle/signer integration on stock commaai/openpilot.
 `op-dev` is the same work on a comma development build.
 
-Based on commaai/openpilot.
+Based on commaai/openpilot 1.0 (`5df3948e31`, December 15, 2026), with opendbc at the
+1.0 pin (`66b40028`) plus the TSS3 work.
 
 ## What this branch adds
 
