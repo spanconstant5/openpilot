@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from openpilot.selfdrive.car import toyota_tss3_oracle_auto as auto
 from openpilot.selfdrive.car.toyota_tss3_oracle_status import STATUS_SCHEMA, OracleStatus
-from openpilot.selfdrive.ui.mici.layouts.settings import developer
+from openpilot.selfdrive.ui.mici.layouts.settings import developer, settings
 from openpilot.selfdrive.ui.tss3_oracle_runner import (
   CANCEL_FILENAME,
   Tss3OracleRunner,
@@ -98,12 +98,18 @@ class TestOracleUiReporting(unittest.TestCase):
 
   def test_missing_kit_still_opens_actionable_error_page(self):
     page = object()
-    with patch.object(developer.ui_state, "is_offroad", return_value=True), \
-         patch.object(developer, "tool_available", return_value=False), \
-         patch.object(developer, "Tss3OracleBringupPage", return_value=page), \
-         patch.object(developer.gui_app, "push_widget") as push_widget:
-      developer.DeveloperLayoutMici._on_tss3_oracle_bringup(object())
+    with patch.object(settings.ui_state, "is_offroad", return_value=True), \
+         patch.object(settings, "tool_available", return_value=False), \
+         patch.object(settings, "Tss3OracleBringupPage", return_value=page), \
+         patch.object(settings.gui_app, "push_widget") as push_widget:
+      settings.SettingsLayout._on_tss3_oracle_bringup()
     push_widget.assert_called_once_with(page)
+
+  def test_signer_lives_on_main_settings_not_developer(self):
+    # the manual signer is a first-level Settings tile next to driving; Developer keeps only the auto-arm toggle
+    src = Path(settings.__file__).read_text()
+    self.assertLess(src.index("      driving_btn,\n      self._tss3_oracle_button,"), src.index("      network_btn,\n      self._device_button,"))
+    self.assertNotIn("_tss3_oracle_button", Path(developer.__file__).read_text())
 
 
 class TestOracleLifecycleGuards(unittest.TestCase):
