@@ -19225,6 +19225,10 @@ public:
 
   inline  ::int8_t getLockoutCount() const;
 
+  inline bool getLockoutUntilRestart() const;
+
+  inline  ::int8_t getSleepAlert1Count() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -19309,6 +19313,12 @@ public:
 
   inline  ::int8_t getLockoutCount();
   inline void setLockoutCount( ::int8_t value);
+
+  inline bool getLockoutUntilRestart();
+  inline void setLockoutUntilRestart(bool value);
+
+  inline  ::int8_t getSleepAlert1Count();
+  inline void setSleepAlert1Count( ::int8_t value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -48470,6 +48480,34 @@ inline  ::int8_t DriverMonitoringState::Builder::getLockoutCount() {
 inline void DriverMonitoringState::Builder::setLockoutCount( ::int8_t value) {
   _builder.setDataField< ::int8_t>(
       ::capnp::bounded<10>() * ::capnp::ELEMENTS, value);
+}
+
+inline bool DriverMonitoringState::Reader::getLockoutUntilRestart() const {
+  return _reader.getDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+
+inline bool DriverMonitoringState::Builder::getLockoutUntilRestart() {
+  return _builder.getDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::Builder::setLockoutUntilRestart(bool value) {
+  _builder.setDataField<bool>(
+      ::capnp::bounded<5>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::int8_t DriverMonitoringState::Reader::getSleepAlert1Count() const {
+  return _reader.getDataField< ::int8_t>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+
+inline  ::int8_t DriverMonitoringState::Builder::getSleepAlert1Count() {
+  return _builder.getDataField< ::int8_t>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS);
+}
+inline void DriverMonitoringState::Builder::setSleepAlert1Count( ::int8_t value) {
+  _builder.setDataField< ::int8_t>(
+      ::capnp::bounded<11>() * ::capnp::ELEMENTS, value);
 }
 
 inline  ::int8_t DriverMonitoringState::VisionPolicyState::Reader::getAwarenessPercent() const {
