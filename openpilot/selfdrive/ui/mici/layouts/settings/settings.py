@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import De
 from openpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.firehose import FirehoseLayout
+from openpilot.selfdrive.ui.mici.layouts.settings.models import ModelsLayoutMici
 from openpilot.selfdrive.ui.mici.layouts.settings.tss3_oracle import Tss3OracleBringupPage
 from openpilot.selfdrive.ui.tss3_oracle_runner import tool_available
 from openpilot.selfdrive.ui.ui_state import ui_state
@@ -36,6 +37,10 @@ class SettingsLayout(NavScroller):
     )
     self._tss3_oracle_button.set_click_callback(self._on_tss3_oracle_bringup)
 
+    models_panel = ModelsLayoutMici()
+    models_btn = SettingsBigButton("models", "", gui_app.texture("icons_mici/chestnut.png", 64, 64))
+    models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
+
     network_panel = NetworkLayoutMici()
     network_btn = SettingsBigButton("network", "", gui_app.texture("icons_mici/settings/network/wifi_strength_full.png", 76, 56))
     network_btn.set_click_callback(lambda: gui_app.push_widget(network_panel))
@@ -59,6 +64,7 @@ class SettingsLayout(NavScroller):
     self._scroller.add_widgets([
       driving_btn,
       self._tss3_oracle_button,
+      models_btn,
       network_btn,
       self._device_button,
       software_btn,
