@@ -19,6 +19,10 @@ blacklist = [
   ".gitattributes",
   ".git$",
   ".gitmodules",
+
+  # jetlink: the comma needs only the package (jetlink.comma runs jetlink-root.sh) and its
+  # license and metadata; the rest of the submodule is the Jetson's, the Mac's and the phones'
+  "^jetlink_repo/(?!jetlink/|scripts/comma/|LICENSE$|pyproject.toml$|README.md$)",
 ]
 
 # gets you through the blacklist

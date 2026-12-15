@@ -78,6 +78,8 @@ struct OnroadEvent @0xc4fa6047f024e718 {
     accFaulted @41;
     signerUnavailable @107;
     signerLost @108;
+    jetlinkAvailable @109;
+    jetlinkLinkLost @110;
     sensorDataInvalid @42;
     commIssue @43;
     commIssueAvgFreq @44;

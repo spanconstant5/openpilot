@@ -928,6 +928,25 @@ EVENTS: dict[int, dict[str, Alert | AlertCallbackType]] = {
     ET.NO_ENTRY: NoEntryAlert("Signer Unavailable"),
   },
 
+  # a Jetlink big model is ready while engaged: it swaps in only while nothing is in control
+  EventName.jetlinkAvailable: {
+    ET.PERMANENT: Alert(
+      "Big Model Ready",
+      "Re-engage to switch",
+      AlertStatus.normal, AlertSize.mid,
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, .2),
+  },
+
+  # the Jetlink big model was lost or too slow while engaged: the small model
+  # drives on from a reset history and nothing disengages
+  EventName.jetlinkLinkLost: {
+    ET.WARNING: Alert(
+      "Big Model Lost",
+      "Using small model",
+      AlertStatus.userPrompt, AlertSize.mid,
+      Priority.MID, VisualAlert.steerRequired, AudibleAlert.warningSoft, .2),
+  },
+
   EventName.signerLost: {
     ET.IMMEDIATE_DISABLE: ImmediateDisableAlert("Signer Unavailable"),
     ET.PERMANENT: NormalPermanentAlert("openpilot Unavailable", "Signer Unavailable"),

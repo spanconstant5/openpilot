@@ -73,5 +73,9 @@
     "text": "Finish setup. Pair your device with comma connect to view recent drives and bookmarked routes.",
     "severity": -2,
     "icon": "icons_mici/settings/device/green_settings.png"
+  },
+  "Offroad_JetlinkUnavailable": {
+    "text": "Jetlink unavailable: %1",
+    "severity": 0
   }
 }

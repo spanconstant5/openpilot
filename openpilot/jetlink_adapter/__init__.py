@@ -44,16 +44,15 @@ OWNER = 'jetlinkd'
 # written out so the panels build the setting without a jetlink checkout
 MODES = ('off', 'usb', 'ios')
 
-# the params jetlink reads and writes. On stock openpilot (this branch) the
-# model-manager keys refer to params that may not exist in params_keys.h; the
-# names are kept stable with the sun adapter so a shared jetlink_repo sees the
-# same shape across branches. If a key is unknown to Params, jetlink's own
-# reads answer missing and the adapter continues.
+# the params jetlink reads and writes, all declared in params_keys.h. Stock
+# openpilot has no sunnypilot model manager, so there is no catalog or select
+# key: the big-model pick is this fork's own JetlinkBigModel, JSON
+# {ref, displayName}, written by the Models panel from jetlink's model index
+# (selfdrive/ui/jetlink_models.py). A newer pick made on the Jetson or in an
+# app is written back into it by jetlink.
 _Keys = namedtuple('_Keys', 'link offroad progress spec big_model catalog charge_phone select')
-KEYS = _Keys(link='JetlinkLink', offroad='IsOffroad', progress='AcceleratorProgress', spec='JetlinkSpec',
-             big_model='ModelManager_ActiveBundleChestnut',
-             catalog='ModelManager_ModelsCache_Chestnut', charge_phone='JetlinkChargePhone',
-             select='ModelManager_DownloadRef')
+KEYS = _Keys(link='JetlinkLink', offroad='IsOffroad', progress='JetlinkProgress', spec='JetlinkSpec',
+             big_model='JetlinkBigModel', catalog=None, charge_phone='JetlinkChargePhone', select=None)
 
 _AGNOS = os.path.isfile('/AGNOS')
 
