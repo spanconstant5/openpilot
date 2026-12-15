@@ -8,6 +8,9 @@ from iqpilot.common.swaglog import cloudlog
 from iqpilot.selfdrive.ui.onroad.driver_camera_dialog import DriverCameraDialog
 from iqpilot.selfdrive.ui.ui_state import ui_state
 from iqpilot.selfdrive.ui.widgets.pairing_dialog import PairingDialog
+from iqpilot.selfdrive.ui.layouts.settings.tss3_oracle import Tss3OracleBringupDialog
+from iqpilot.selfdrive.ui.tss3_oracle_runner import tool_available
+from iqpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
 from iqpilot.konn3kt.registration import get_cached_dongle_id
 from iqpilot.system.hardware import TICI
 from iqpilot.system.ui.lib.application import FontWeight, gui_app
@@ -56,7 +59,18 @@ class DeviceLayout(Widget):
     self._power_off_btn = dual_button_item(lambda: tr("Reboot"), lambda: tr("Power Off"),
                                            left_callback=self._reboot_prompt, right_callback=self._power_off_prompt)
 
+    self._tss3_oracle_button = button_item(
+      lambda: tr("TSS3 Signer"),
+      lambda: tr(oracle_ui_state(ui_state.CP.carFingerprint if ui_state.CP is not None else None,
+                                 is_release=ui_state.is_release, tool_available=tool_available())[2]),
+      lambda: tr("Install and verify the volatile TSS3 steering signer. Use only while parked and offroad; " +
+                 "this does not flash the EPS."),
+      callback=self._on_tss3_oracle_bringup,
+      enabled=lambda: ui_state.is_offroad() and not ui_state.engaged,
+    )
+
     items = [
+      self._tss3_oracle_button,
       text_item(lambda: tr("Dongle ID"), lambda: get_cached_dongle_id(self._params, prefer_readonly=True) or tr("N/A")),
       text_item(lambda: tr("Serial"), self._params.get("HardwareSerial") or (lambda: tr("N/A"))),
       self._pair_device_btn,
@@ -75,6 +89,19 @@ class DeviceLayout(Widget):
 
   def show_event(self):
     self._scroller.show_event()
+
+  def _update_state(self):
+    super()._update_state()
+    fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
+    oracle_visible, tss3, _ = oracle_ui_state(fingerprint, is_release=ui_state.is_release, tool_available=tool_available())
+    self._tss3_oracle_button.set_visible(oracle_visible)
+    # stays reachable for a recognized TSS3 car with a missing kit so the page can report the fix
+    self._tss3_oracle_button.action_item.set_enabled(lambda: tss3 and ui_state.is_offroad() and not ui_state.engaged)
+
+  @staticmethod
+  def _on_tss3_oracle_bringup():
+    if ui_state.is_offroad():
+      gui_app.push_widget(Tss3OracleBringupDialog())
 
   def _render(self, rect):
     self._scroller.render(rect)

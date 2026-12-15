@@ -1,12 +1,11 @@
 from iqpilot.common.params import Params
 from iqpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
-from iqpilot.selfdrive.ui.layouts.settings.tss3_oracle import Tss3OracleBringupDialog
 from iqpilot.selfdrive.ui.tss3_oracle_runner import tool_available
 from iqpilot.selfdrive.ui.widgets.ssh_key import ssh_key_item
 from iqpilot.selfdrive.ui.ui_state import ui_state
 from iqpilot.system.hardware.tici.usb_storage import apply_usb_storage_state
 from iqpilot.system.ui.widgets import Widget
-from iqpilot.system.ui.widgets.list_view import button_item, toggle_item
+from iqpilot.system.ui.widgets.list_view import toggle_item
 from iqpilot.system.ui.widgets.scroller_tici import Scroller
 from iqpilot.system.ui.lib.application import gui_app
 from iqpilot.system.ui.lib.multilang import tr, tr_noop
@@ -34,9 +33,6 @@ DESCRIPTIONS = {
   'lat_maneuver': tr_noop(
     "Commands a scripted sequence of lateral acceleration steps to measure steering actuator response. " +
     "Only use on a straight, flat, clear road."
-  ),
-  'tss3_oracle': tr_noop(
-    "Install and verify the volatile TSS3 steering signer. Use only while parked and offroad; this does not flash the EPS."
   ),
   'diagnostic_archive': tr_noop(
     "Adds a read-only harness trace with CAN0/CAN2 topology, 0x081/0x08A and signer timing, bus dropouts, and Panda CAN/relay " +
@@ -99,17 +95,6 @@ class DeveloperLayout(Widget):
       callback=lambda state: self._params.put_bool("Tss3OracleAutoArm", state),
       enabled=lambda: ui_state.is_offroad() and not ui_state.engaged and tool_available(),
     )
-    self._tss3_oracle_button = button_item(
-      lambda: tr("TSS3 Oracle Bringup"),
-      lambda: tr(oracle_ui_state(
-        ui_state.CP.carFingerprint if ui_state.CP is not None else None,
-        is_release=self._is_release,
-        tool_available=tool_available(),
-      )[2]),
-      lambda: tr(DESCRIPTIONS["tss3_oracle"]),
-      callback=self._on_tss3_oracle_bringup,
-      enabled=lambda: ui_state.is_offroad() and not ui_state.engaged,
-    )
 
     self._diagnostic_archive_toggle = toggle_item(
       lambda: tr("Extended Harness Diagnostics"),
@@ -128,7 +113,6 @@ class DeveloperLayout(Widget):
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._tss3_oracle_auto_toggle,
-      self._tss3_oracle_button,
       self._diagnostic_archive_toggle,
     ], line_separator=True, spacing=0)
 
@@ -156,14 +140,10 @@ class DeveloperLayout(Widget):
       self._lat_maneuver_toggle.action_item.set_enabled(False)
 
     fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
-    oracle_visible, tss3, _ = oracle_ui_state(
+    oracle_visible, _, _ = oracle_ui_state(
       fingerprint, is_release=self._is_release, tool_available=tool_available(),
     )
     self._tss3_oracle_auto_toggle.set_visible(oracle_visible)
-    self._tss3_oracle_button.set_visible(oracle_visible)
-    self._tss3_oracle_button.action_item.set_enabled(
-      lambda: tss3 and ui_state.is_offroad() and not ui_state.engaged
-    )
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
@@ -177,10 +157,6 @@ class DeveloperLayout(Widget):
       ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
     ):
       item.action_item.set_state(self._params.get_bool(key))
-
-  def _on_tss3_oracle_bringup(self):
-    if ui_state.is_offroad():
-      gui_app.push_widget(Tss3OracleBringupDialog())
 
   def _on_diagnostic_archive(self, state: bool):
     self._params.put_bool("DiagnosticArchiveEnabled", state)

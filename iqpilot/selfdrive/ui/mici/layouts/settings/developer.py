@@ -12,7 +12,6 @@ from iqpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from iqpilot.selfdrive.ui.ui_state import ui_state
 from iqpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
 from iqpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
-from iqpilot.selfdrive.ui.mici.layouts.settings.tss3_oracle import Tss3OracleBringupPage
 from iqpilot.selfdrive.ui.tss3_oracle_runner import tool_available
 from iqpilot.system.ui.lib.multilang import tr
 
@@ -68,11 +67,6 @@ class DeveloperLayoutMici(NavScroller):
       tr("auto-arm TSS3 oracle"), "Tss3OracleAutoArm",
       description=tr("Automatically prepare the RAM-only TSS3 signer at vehicle startup."),
     )
-    self._tss3_oracle_button = BigButton(
-      tr("TSS3 oracle bringup"), tr("ARM"),
-      description=tr("Install and verify the volatile TSS3 steering signer while parked. This does not flash the EPS."),
-    )
-    self._tss3_oracle_button.set_click_callback(self._on_tss3_oracle_bringup)
 
     self._diagnostic_archive_toggle = BigParamControl(
       tr("extended harness diagnostics"), "DiagnosticArchiveEnabled",
@@ -89,7 +83,6 @@ class DeveloperLayoutMici(NavScroller):
       self._long_maneuver_toggle,
       self._lat_maneuver_toggle,
       self._tss3_oracle_auto_toggle,
-      self._tss3_oracle_button,
       self._diagnostic_archive_toggle,
     ])
 
@@ -116,7 +109,6 @@ class DeveloperLayoutMici(NavScroller):
       item.set_enabled(lambda: not ui_state.engaged)
 
     self._tss3_oracle_auto_toggle.set_enabled(lambda: ui_state.is_offroad() and not ui_state.engaged and tool_available())
-    self._tss3_oracle_button.set_enabled(lambda: ui_state.is_offroad() and not ui_state.engaged)
 
     ui_state.add_offroad_transition_callback(self._update_toggles)
 
@@ -140,13 +132,10 @@ class DeveloperLayoutMici(NavScroller):
       self._lat_maneuver_toggle.set_enabled(False)
 
     fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
-    oracle_visible, tss3, oracle_label = oracle_ui_state(
+    oracle_visible, _, _ = oracle_ui_state(
       fingerprint, is_release=ui_state.is_release, tool_available=tool_available(),
     )
     self._tss3_oracle_auto_toggle.set_visible(oracle_visible)
-    self._tss3_oracle_button.set_visible(oracle_visible)
-    self._tss3_oracle_button.set_enabled(lambda: tss3 and ui_state.is_offroad() and not ui_state.engaged)
-    self._tss3_oracle_button.set_value(oracle_label)
 
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
@@ -156,10 +145,6 @@ class DeveloperLayoutMici(NavScroller):
     ui_state.params.put_bool("LateralManeuverMode", False)
     self._lat_maneuver_toggle.set_checked(False)
     restart_needed_callback()
-
-  def _on_tss3_oracle_bringup(self):
-    if ui_state.is_offroad():
-      gui_app.push_widget(Tss3OracleBringupPage())
 
   def _on_lat_maneuver_mode(self, state: bool):
     ui_state.params.put_bool("LateralManeuverMode", state)

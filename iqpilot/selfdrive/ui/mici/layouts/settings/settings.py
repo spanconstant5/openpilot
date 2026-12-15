@@ -19,6 +19,10 @@ from iqpilot.selfdrive.ui.mici.layouts.settings.network.network_layout import Ne
 from iqpilot.selfdrive.ui.mici.layouts.settings.device import DeviceLayoutMici, PairBigButton
 from iqpilot.selfdrive.ui.mici.layouts.settings.developer import DeveloperLayoutMici
 from iqpilot.selfdrive.ui.mici.layouts.settings.software import SoftwareLayoutMici
+from iqpilot.selfdrive.ui.mici.layouts.settings.tss3_oracle import Tss3OracleBringupPage
+from iqpilot.selfdrive.ui.tss3_oracle_runner import tool_available
+from iqpilot.selfdrive.ui.ui_state import ui_state
+from iqpilot.selfdrive.car.toyota_tss3_oracle_kit import oracle_ui_state
 from iqpilot.system.ui.lib.application import gui_app, FontWeight
 from iqpilot.system.ui.lib.multilang import tr
 
@@ -138,8 +142,15 @@ class SettingsLayout(NavScroller):
                                       icon_scale=0.62, icon_offset_y=-4, icon_offset_x=2)
     developer_btn.set_click_callback(lambda: gui_app.push_widget(developer_panel))
 
+    # Manual RAM-only TSS3 signer, kept at the front of Settings: hybrid sleep/wake
+    # state is too ambiguous for automatic bringup to be the primary path.
+    self._tss3_oracle_button = SettingsBigButton(tr("signer"), tr("ARM"),
+                                                 gui_app.texture("icons_mici/settings/network/new/lock.png", 56, 64))
+    self._tss3_oracle_button.set_click_callback(self._on_tss3_oracle_bringup)
+
     self._scroller.add_widgets([
       device_btn,
+      self._tss3_oracle_button,
       network_btn,
       PairBigButton(),
       models_btn,
@@ -155,3 +166,19 @@ class SettingsLayout(NavScroller):
     ])
 
     self._font_medium = gui_app.font(FontWeight.MEDIUM)
+
+  def _update_state(self):
+    super()._update_state()
+    fingerprint = ui_state.CP.carFingerprint if ui_state.CP is not None else None
+    oracle_visible, tss3, oracle_label = oracle_ui_state(
+      fingerprint, is_release=ui_state.is_release, tool_available=tool_available(),
+    )
+    self._tss3_oracle_button.set_visible(oracle_visible)
+    self._tss3_oracle_button.set_enabled(tss3 and ui_state.is_offroad() and not ui_state.engaged)
+    self._tss3_oracle_button.set_value(tr(oracle_label))
+
+  @staticmethod
+  def _on_tss3_oracle_bringup():
+    if ui_state.is_offroad():
+      # The page owns compatibility diagnostics; keep it reachable when the kit is missing.
+      gui_app.push_widget(Tss3OracleBringupPage())
