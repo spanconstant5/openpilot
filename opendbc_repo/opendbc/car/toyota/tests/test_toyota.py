@@ -10,7 +10,7 @@ from opendbc.car.toyota.fingerprints import FW_VERSIONS
 from opendbc.car.toyota.interface import CarInterface
 from opendbc.car.toyota.radar_interface import TSS3_DIST_INVALID, TSS3_GEOMETRY_MSGS, TSS3_SLOTS, RadarInterface
 from opendbc.car.toyota.toyotacan import toyota_checksum
-from opendbc.car.toyota.tss3 import SIGNER_MAX_PENDING, SIGNER_TIMEOUT_NS, TSS3_AUX_BUS, TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS, \
+from opendbc.car.toyota.tss3 import PROBE_INTERVAL_NS, SIGNER_MAX_PENDING, SIGNER_TIMEOUT_NS, TSS3_AUX_BUS, TSS3_CHASSIS_BUS, TSS3_SOURCE_BUS, \
                                     SignerTransport
 from opendbc.car.toyota.values import CAR, DBC, CarControllerParams, ToyotaFlags, ToyotaSafetyFlags, FW_QUERY_CONFIG, \
                                                   PLATFORM_CODE_ECUS, FUZZY_EXCLUDED_PLATFORMS, get_platform_codes, \
@@ -590,24 +590,67 @@ class TestToyotaTSS3SignerTransport(unittest.TestCase):
     self.t += 10 * MS
     return sends
 
-  def test_probe_health_timeout_and_recovery(self):
+  def test_disengaged_probe_misses_do_not_revoke_proven_health(self):
+    # A good probe marks the signer available.
     CS = signer_state()
     self.assertFalse(self.signer.available)
     self.signer.probe(CS, 1.0, self.t)
     self.signer.receive(signer_state([signer_response(1)]), False, self.t + 20 * MS)
     self.assertTrue(self.signer.available)
 
-    self.t += 1_000 * MS
-    self.assertTrue(signer_requests(self.signer.probe(CS, 1.0, self.t)))
-    self.signer.receive(CS, False, self.t + SIGNER_TIMEOUT_NS + 1)
-    self.assertFalse(self.signer.available)
-    self.signer.receive(signer_state([signer_response(2)]), False, self.t + SIGNER_TIMEOUT_NS + 2)
-    self.assertFalse(self.signer.available)
+    # Missing disengaged probes are common while stock control owns the path. They must not
+    # revoke health established by real signed control, even after many probe intervals.
+    for i in range(10):
+      self.t += 1_000 * MS
+      self.signer.probe(CS, 2.0 + i, self.t)
+      self.signer.receive(CS, False, self.t + SIGNER_TIMEOUT_NS + 1)
+      self.assertTrue(self.signer.available)
 
     self.t += 1_000 * MS
-    self.signer.probe(CS, 1.0, self.t)
-    self.signer.receive(signer_state([signer_response(3)]), False, self.t + 20 * MS)
+    self.signer.probe(CS, 4.0, self.t)
+    self.signer.receive(signer_state([signer_response(self.signer.probe_sequence)]), False, self.t + 20 * MS)
     self.assertTrue(self.signer.available)
+
+  def test_startup_remains_unavailable_without_a_response(self):
+    CS = signer_state()
+    for _ in range(3):
+      self.signer.probe(CS, 1.0, self.t)
+      self.signer.receive(CS, False, self.t + SIGNER_TIMEOUT_NS + 1)
+      self.t += PROBE_INTERVAL_NS
+    self.assertFalse(self.signer.available)
+
+  def test_invalid_can_and_active_timeout_revoke_health(self):
+    self.step()
+    self.step(signer_state([signer_response(1)]))
+    self.assertTrue(self.signer.available)
+
+    self.signer.receive(signer_state(can_valid=False), False, self.t)
+    self.assertFalse(self.signer.available)
+
+    self.signer = SignerTransport(self.packer, stock_longitudinal=False)
+    self.step()
+    self.step(signer_state([signer_response(1)]))
+    self.assertTrue(self.signer.available)
+    self.signer.receive(signer_state(), True, self.t + SIGNER_TIMEOUT_NS + 1)
+    self.assertFalse(self.signer.available)
+
+  def test_probe_if_due_cadence(self):
+    CS = signer_state()
+    # Probes immediately on the first disengaged frame so availability is confirmed fast.
+    self.assertTrue(signer_requests(self.signer.probe_if_due(CS, 1.0, self.t)))
+    # Not again while that probe is still in flight.
+    self.assertEqual(self.signer.probe_if_due(CS, 1.0, self.t + 50 * MS), [])
+    self.signer.receive(signer_state([signer_response(1)]), False, self.t + 60 * MS)
+    # Not again until the probe interval elapses, then it is due.
+    self.assertEqual(self.signer.probe_if_due(CS, 1.0, self.t + 150 * MS), [])
+    self.assertTrue(signer_requests(self.signer.probe_if_due(CS, 1.0, self.t + PROBE_INTERVAL_NS)))
+
+  def test_immediate_probe_bypasses_cadence(self):
+    CS = signer_state()
+    self.assertTrue(signer_requests(self.signer.probe_if_due(CS, 1.0, self.t)))
+    self.signer.receive(signer_state([signer_response(1)]), False, self.t + 20 * MS)
+    self.signer.request_immediate_probe()
+    self.assertTrue(signer_requests(self.signer.probe_if_due(CS, 1.0, self.t + 30 * MS)))
 
   def test_probe_result_is_not_published_on_engagement(self):
     self.signer.probe(signer_state(), 1.0, self.t)

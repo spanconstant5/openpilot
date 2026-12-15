@@ -29,6 +29,14 @@ REQUEST_INTERVAL_NS = int(DT_CTRL * 1e9)
 # stops for 100 ms, and it restarts the angle rate limit from the measured angle after a 100 ms gap in requests.
 CONTROL_REQUEST_TIMEOUT_NS = 100_000_000
 
+# While disengaged nothing is being signed, so the signing path is re-checked with a periodic
+# probe instead. Probe several times a second (not the old 1 Hz) so availability tracks reality
+# and a re-engagement is not gated for ~1 s by a slow or dropped probe response.
+PROBE_INTERVAL_NS = 200_000_000
+# Disengaged probes are diagnostic and can recover an unavailable signer. The EPS is often
+# deliberately silent while stock control owns the request path, so a missing probe is not
+# evidence that a signer which was already proven healthy has failed. Active request timeouts,
+# an explicit signer error, invalid CAN, and process/ignition restart still clear availability.
 
 def target_angle_deg_to_raw(angle_deg: float) -> int:
   return round(angle_deg / CarControllerParams.TSS3_TARGET_ANGLE_SCALE_DEG)
@@ -66,6 +74,8 @@ class SignerTransport:
     self.available = False
     self.probe_sequence: int | None = None
     self.last_probe_ns = 0
+    self.probe_misses = 0
+    self.immediate_probe_requested = False
 
   def _release(self, sends: list[CanData], reason: str | None = None) -> None:
     if reason is not None:
@@ -85,9 +95,11 @@ class SignerTransport:
     if enabled:
       self.probe_sequence = None
     if CS.tss3_control_request_rejected and self.active:
-      # panda forwards the FRC's CONTROL_REQUEST again, re-arm with the next signed request
+      # Panda forwards the FRC's CONTROL_REQUEST again, re-arm with the next
+      # signed request. A queued publication is normally rejected when the
+      # driver disengages with brake/gas/cancel; that is a safety transition,
+      # not evidence that the EPS signer stopped answering.
       self._release(sends, "control_request_rejected")
-      self.available = False
 
     for response in CS.tss3_signer_responses:
       seq = int(response["SIGNER_SEQUENCE"])
@@ -96,6 +108,8 @@ class SignerTransport:
       if seq == self.probe_sequence:
         self.available = response["STATUS"] == 0 and now_ns - self.last_probe_ns <= SIGNER_TIMEOUT_NS
         self.probe_sequence = None
+        if self.available:
+          self.probe_misses = 0
         continue
       if seq not in self.pending:
         continue
@@ -116,6 +130,7 @@ class SignerTransport:
       else:
         request.trailer = {s: response[s] for s in ("MSG_CNT_LOWER", "RESET_FLAG", "AUTHENTICATOR")}
         self.available = True
+        self.probe_misses = 0
 
     if not enabled or not CS.out.canValid:
       self._release(sends)
@@ -124,8 +139,16 @@ class SignerTransport:
       self._release(sends, "signer_timeout")
       self.available = False
 
-    if not CS.out.canValid or (self.probe_sequence is not None and now_ns - self.last_probe_ns > SIGNER_TIMEOUT_NS):
+    if not CS.out.canValid:
       self.available = False
+      self.probe_sequence = None
+      self.probe_misses = 0
+      self.immediate_probe_requested = False
+    elif self.probe_sequence is not None and now_ns - self.last_probe_ns > SIGNER_TIMEOUT_NS:
+      # Do not demote a signer which was proven healthy by active signed traffic. Captures from
+      # this EPS show that responses are reliable while control is active but commonly absent
+      # while disengaged. Treat the latter as diagnostic silence, not an active signer loss.
+      self.probe_misses += 1
       self.probe_sequence = None
     return sends
 
@@ -140,6 +163,19 @@ class SignerTransport:
     self.next_signer_sequence = self.probe_sequence % SIGNER_SEQUENCE_MAX + 1
     self.last_probe_ns = now_ns
     return toyotacan.create_tss3_signer_requests(self.packer, self.signer_bus, self.probe_sequence, application)
+
+  def probe_if_due(self, CS, angle_deg: float, now_ns: int) -> list[CanData]:
+    """Probe on the first disengaged frame and every PROBE_INTERVAL_NS after, at most one in flight."""
+    if self.probe_sequence is not None:
+      return []
+    if not self.immediate_probe_requested and self.last_probe_ns and now_ns - self.last_probe_ns < PROBE_INTERVAL_NS:
+      return []
+    self.immediate_probe_requested = False
+    return self.probe(CS, angle_deg, now_ns)
+
+  def request_immediate_probe(self) -> None:
+    """Ask the next disengaged controller cycle to probe, normally after RES/SET."""
+    self.immediate_probe_requested = True
 
   def _publish_ready(self, now_ns: int) -> bool:
     request = next(iter(self.pending.values()), None)
