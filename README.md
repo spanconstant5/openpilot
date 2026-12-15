@@ -5,7 +5,7 @@ Drive, Ready-To-Drive, and returned-NRTD traffic to build local Toyota TSS3
 signer research evidence on one car — without hard-coding the observed bus
 orientation.
 
-Based on commaai/openpilot (`b919cedcde`, December 2, 2026), building on the `start` capture
+Based on commaai/openpilot 1.0 (`5df3948e31`, December 15, 2026), building on the `start` capture
 foundation. It is NOT based on the `zoom` integration branch and contains none
 of its `toyota_tss3_oracle` code.
 
