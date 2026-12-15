@@ -2,9 +2,14 @@
 
 The Toyota TSS3 Corolla oracle/signer integration on a comma development build
 of openpilot — the same work as `op`, but tracking comma's development line
-(ahead of the release that `op` sits on) and the packaged opendbc source.
+and the packaged (vendored) opendbc source.
 
-Based on commaai/openpilot (development).
+Based on comma's openpilot 1.0 development build (`nightly-dev` of master `64dce15d25`,
+December 15, 2026, plus the 1.0 version bump).
+
+**Note:** this is a comma prebuilt build (it has a `prebuilt` marker), so the device runs
+the bundled binaries and does not recompile. The TSS3 changes to `pandad` and the panda
+safety code are in the source here but are not active on a device; use `op` for driving.
 
 ## What this branch adds
 
