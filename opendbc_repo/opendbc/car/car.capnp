@@ -205,6 +205,7 @@ struct CarState {
   blockPcmEnable @60 :Bool;  # whether to allow PCM to enable this frame
   carNotReady @61 :Bool;  # car is transiently refusing engagement, used to prevent a fault if engaged
   signerUnavailable @62 :Bool;  # external SecOC signer is not responding
+  signerControlActive @63 :Bool;  # openpilot expected signed control traffic during the preceding control cycle
 
   # cruise state
   cruiseState @10 :CruiseState;
