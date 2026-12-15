@@ -89,11 +89,13 @@ class DeveloperLayout(Widget):
     )
 
     self._tss3_oracle_auto_toggle = toggle_item(
-      lambda: tr("Auto-arm TSS3 Oracle"),
-      description=lambda: tr("Automatically prepare the RAM-only signer at vehicle startup."),
-      initial_state=self._params.get_bool("Tss3OracleAutoArm"),
-      callback=lambda state: self._params.put_bool("Tss3OracleAutoArm", state),
-      enabled=lambda: ui_state.is_offroad() and not ui_state.engaged and tool_available(),
+      lambda: tr("Auto-arm TSS3 Oracle (Temporarily Disabled)"),
+      description=lambda: tr("Temporarily disabled because hybrid EPS sleep/wake state cannot be detected reliably. " +
+                             "Use the TSS3 Signer button on Device manually while the car is fully off and in Park."),
+      initial_state=False,
+      # Keep legacy saved state from re-arming automatic bringup.
+      callback=lambda state: self._params.put_bool("Tss3OracleAutoArm", False),
+      enabled=False,
     )
 
     self._diagnostic_archive_toggle = toggle_item(
@@ -144,6 +146,7 @@ class DeveloperLayout(Widget):
       fingerprint, is_release=self._is_release, tool_available=tool_available(),
     )
     self._tss3_oracle_auto_toggle.set_visible(oracle_visible)
+    self._tss3_oracle_auto_toggle.action_item.set_state(False)
 
     # TODO: make a param control list item so we don't need to manage internal state as much here
     # refresh toggles from params to mirror external changes
@@ -153,7 +156,6 @@ class DeveloperLayout(Widget):
       ("SshEnabled", self._ssh_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
-      ("Tss3OracleAutoArm", self._tss3_oracle_auto_toggle),
       ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
     ):
       item.action_item.set_state(self._params.get_bool(key))

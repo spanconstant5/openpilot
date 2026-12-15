@@ -64,9 +64,11 @@ class DeveloperLayoutMici(NavScroller):
                                           initial_state=ui_state.params.get_bool("LateralManeuverMode"),
                                           toggle_callback=self._on_lat_maneuver_mode)
     self._tss3_oracle_auto_toggle = BigParamControl(
-      tr("auto-arm TSS3 oracle"), "Tss3OracleAutoArm",
-      description=tr("Automatically prepare the RAM-only TSS3 signer at vehicle startup."),
+      tr("auto-arm TSS3 oracle\n(temporarily disabled)"), "Tss3OracleAutoArm",
+      description=tr("Temporarily disabled because hybrid EPS sleep/wake state cannot be detected reliably. " +
+                     "Use the signer tile on Settings manually while the car is fully OFF and in Park."),
     )
+    self._tss3_oracle_auto_toggle.set_checked(False)
 
     self._diagnostic_archive_toggle = BigParamControl(
       tr("extended harness diagnostics"), "DiagnosticArchiveEnabled",
@@ -92,7 +94,6 @@ class DeveloperLayoutMici(NavScroller):
       ("SshEnabled", self._ssh_toggle),
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("LateralManeuverMode", self._lat_maneuver_toggle),
-      ("Tss3OracleAutoArm", self._tss3_oracle_auto_toggle),
       ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
     )
     onroad_blocked_toggles = (self._adb_toggle, self._usb_storage_toggle)
@@ -108,7 +109,6 @@ class DeveloperLayoutMici(NavScroller):
     for item in engaged_blocked_toggles:
       item.set_enabled(lambda: not ui_state.engaged)
 
-    self._tss3_oracle_auto_toggle.set_enabled(lambda: ui_state.is_offroad() and not ui_state.engaged and tool_available())
 
     ui_state.add_offroad_transition_callback(self._update_toggles)
 
@@ -136,6 +136,8 @@ class DeveloperLayoutMici(NavScroller):
       fingerprint, is_release=ui_state.is_release, tool_available=tool_available(),
     )
     self._tss3_oracle_auto_toggle.set_visible(oracle_visible)
+    self._tss3_oracle_auto_toggle.set_enabled(False)
+    self._tss3_oracle_auto_toggle.set_checked(False)
 
     for key, item in self._refresh_toggles:
       item.set_checked(ui_state.params.get_bool(key))
