@@ -1,0 +1,240 @@
+{
+  "trips": 20,
+  "completion_rate": 0.85,
+  "off_route_rate": 0.15,
+  "stall_rate": 0.0,
+  "mean_route_progress": 0.941,
+  "lateral_error_mean_m": 1.124,
+  "lateral_error_max_m": 6.103,
+  "desire_agreement": {
+    "none": 0.989,
+    "turnLeft": 0.995,
+    "turnRight": 0.988,
+    "laneChangeLeft": 0.794,
+    "laneChangeRight": 0.675,
+    "keepRight": 0.965
+  },
+  "seconds": 429.5,
+  "per_trip": [
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.0414747322203919,
+      "lateral_max": 3.888235927754375,
+      "progress_m": 2362.0,
+      "route_m": 2364.0,
+      "seconds": 174.45,
+      "world": "procedural:2000"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.261969568908318,
+      "lateral_max": 4.508340300976481,
+      "progress_m": 2271.0,
+      "route_m": 2273.0,
+      "seconds": 159.75,
+      "world": "procedural:2000"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.4185057099474738,
+      "lateral_max": 4.451031740911274,
+      "progress_m": 1511.0,
+      "route_m": 1513.0,
+      "seconds": 122.05,
+      "world": "procedural:2000"
+    },
+    {
+      "completed": false,
+      "off_route": true,
+      "stalled": false,
+      "lateral_mean": 0.9775680733479353,
+      "lateral_max": 6.07524271544552,
+      "progress_m": 211.0,
+      "route_m": 1825.0,
+      "seconds": 25.3,
+      "world": "procedural:2000"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.1555412112805927,
+      "lateral_max": 5.501583129214492,
+      "progress_m": 2275.0,
+      "route_m": 2277.0,
+      "seconds": 160.7,
+      "world": "procedural:2001"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.63647709697166,
+      "lateral_max": 5.367031183949979,
+      "progress_m": 755.0,
+      "route_m": 757.0,
+      "seconds": 62.15,
+      "world": "procedural:2001"
+    },
+    {
+      "completed": false,
+      "off_route": true,
+      "stalled": false,
+      "lateral_mean": 1.1792408761447715,
+      "lateral_max": 6.10265443424876,
+      "progress_m": 2409.0,
+      "route_m": 2762.0,
+      "seconds": 156.25,
+      "world": "procedural:2001"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.2161724265165776,
+      "lateral_max": 2.513448955778174,
+      "progress_m": 944.0,
+      "route_m": 946.0,
+      "seconds": 57.3,
+      "world": "procedural:2001"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.096708471453617,
+      "lateral_max": 2.7878899450089576,
+      "progress_m": 937.0,
+      "route_m": 939.0,
+      "seconds": 73.55,
+      "world": "procedural:2002"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.128293577160489,
+      "lateral_max": 3.7984179837945544,
+      "progress_m": 3314.0,
+      "route_m": 3316.0,
+      "seconds": 205.4,
+      "world": "procedural:2002"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.0142433168782445,
+      "lateral_max": 3.7778864494335536,
+      "progress_m": 2323.0,
+      "route_m": 2325.0,
+      "seconds": 172.25,
+      "world": "procedural:2002"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.0861008643699448,
+      "lateral_max": 3.274178831041343,
+      "progress_m": 3261.0,
+      "route_m": 3263.0,
+      "seconds": 240.5,
+      "world": "procedural:2002"
+    },
+    {
+      "completed": false,
+      "off_route": true,
+      "stalled": false,
+      "lateral_mean": 1.038728709288614,
+      "lateral_max": 6.0498423677347475,
+      "progress_m": 1521.0,
+      "route_m": 1796.0,
+      "seconds": 115.1,
+      "world": "procedural:2003"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 0.8364225291605878,
+      "lateral_max": 2.4003979103821234,
+      "progress_m": 757.0,
+      "route_m": 759.0,
+      "seconds": 76.6,
+      "world": "procedural:2003"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 0.8861607133881281,
+      "lateral_max": 2.6261955511974935,
+      "progress_m": 1284.0,
+      "route_m": 1286.0,
+      "seconds": 125.4,
+      "world": "procedural:2003"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 0.9738049440833912,
+      "lateral_max": 3.937972614288902,
+      "progress_m": 1300.0,
+      "route_m": 1302.0,
+      "seconds": 107.85,
+      "world": "procedural:2003"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.287577594735847,
+      "lateral_max": 5.507917619172785,
+      "progress_m": 2699.0,
+      "route_m": 2701.0,
+      "seconds": 196.5,
+      "world": "procedural:2004"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 0.9647023879055572,
+      "lateral_max": 3.2241500513307852,
+      "progress_m": 2147.0,
+      "route_m": 2149.0,
+      "seconds": 155.35,
+      "world": "procedural:2004"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 0.8365830093204765,
+      "lateral_max": 3.422092574757597,
+      "progress_m": 1241.0,
+      "route_m": 1243.0,
+      "seconds": 87.1,
+      "world": "procedural:2004"
+    },
+    {
+      "completed": true,
+      "off_route": false,
+      "stalled": false,
+      "lateral_mean": 1.4427552383809694,
+      "lateral_max": 4.60204736713173,
+      "progress_m": 3037.0,
+      "route_m": 3039.0,
+      "seconds": 219.05,
+      "world": "procedural:2004"
+    }
+  ]
+}
