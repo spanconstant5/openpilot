@@ -71,7 +71,7 @@ def cmd_export(args):
 
 def cmd_starter(args):
   from openpilot.tools.navsim.pipeline import StarterConfig, run_starter
-  cfg = StarterConfig(root=args.out, quick=args.quick)
+  cfg = StarterConfig(root=args.out, quick=args.quick, distill=args.distill)
   for k in STARTER_KNOBS:
     if getattr(args, k) is not None:
       setattr(cfg, k, getattr(args, k))
@@ -128,6 +128,7 @@ def main(argv=None):
   s.add_argument('--quick', action='store_true', help='a few minutes, for a smoke test')
   for k in STARTER_KNOBS:
     s.add_argument('--' + k.replace('_', '-'), type=int, dest=k)
+  s.add_argument('--distill', action='store_true', help='also distill the small model from the big one')
   s.set_defaults(fn=cmd_starter)
 
   a = sub.add_parser('app', help='run the web app')
