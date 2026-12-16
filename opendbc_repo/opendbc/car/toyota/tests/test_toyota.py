@@ -39,6 +39,8 @@ class TestToyotaInterfaces:
       with subtests.test(car_model=car_model.value):
         present_ecus = {ecu[0] for ecu in ecus}
         missing_ecus = common_ecus - present_ecus
+        if car_model == CAR.TOYOTA_COROLLA_TSS3:
+          missing_ecus -= {Ecu.fwdCamera}  # the TSS3 FRC answers as fwdRadar only
         assert len(missing_ecus) == 0
 
         # Some exceptions for other common ECUs
@@ -86,6 +88,8 @@ class TestToyotaFingerprint:
           if platform_code_ecu == Ecu.eps and car_model in (CAR.TOYOTA_PRIUS_V, CAR.LEXUS_CTH,):
             continue
           if platform_code_ecu == Ecu.abs and car_model in (CAR.TOYOTA_ALPHARD_TSS2,):
+            continue
+          if platform_code_ecu == Ecu.fwdCamera and car_model == CAR.TOYOTA_COROLLA_TSS3:
             continue
           assert platform_code_ecu in [e[0] for e in ecus]
 
