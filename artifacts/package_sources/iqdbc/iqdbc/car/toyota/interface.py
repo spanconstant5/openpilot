@@ -99,6 +99,10 @@ class CarInterface(CarInterfaceBase):
     ret.enableBsm = ((0x3F6 in fingerprint[0] and candidate in TSS2_CAR) or
                      (candidate != CAR.TOYOTA_COROLLA_TSS3 and 0x3F6 in fingerprint.get(TSS3_SOURCE_BUS, {}) and
                       bool(ret.flags & ToyotaFlags.TSS3)))
+    # On the Corolla, 0x3F6 comes from the BSM ECU on the chassis wire (bus 0). It is sent about once a
+    # second while nothing is in range, so fingerprinting can miss it: always parse it, with no timeout.
+    if candidate == CAR.TOYOTA_COROLLA_TSS3:
+      ret.enableBsm = True
 
     # No radar dbc for cars without DSU which are not TSS 2.0
     # TODO: make an adas dbc file for dsu-less models
