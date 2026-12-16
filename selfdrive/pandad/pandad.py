@@ -12,6 +12,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.system.hardware import HARDWARE
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.pandad.signals import PANDA_RECOVERY_SIGNAL
 
 
 # Cooperative handoff for short-lived direct-Panda tools. SIGWINCH is ignored
@@ -105,6 +106,7 @@ def main() -> None:
   process = None
   do_exit = False
   direct_lease_requested = False
+  recovery_requested = False
 
   # signal pandad to close the relay and exit
   def signal_handler(signum, frame):
@@ -125,6 +127,13 @@ def main() -> None:
     if process is not None and process.poll() is None:
       process.send_signal(signal.SIGINT)
 
+  def recovery_signal_handler(signum, frame):
+    nonlocal recovery_requested
+    recovery_requested = True
+    cloudlog.warning("Passive Panda health watchdog requested a communication-stack recovery")
+    if process is not None and process.poll() is None:
+      process.send_signal(signal.SIGINT)
+
   def hold_direct_panda_lease(lease: str) -> None:
     cloudlog.info(f"Direct-Panda lease ready: {lease}")
     _publish_direct_panda_lease_ready(lease)
@@ -142,6 +151,7 @@ def main() -> None:
   signal.signal(signal.SIGINT, signal_handler)
   signal.signal(signal.SIGTERM, signal_handler)
   signal.signal(DIRECT_PANDA_LEASE_SIGNAL, direct_lease_signal_handler)
+  signal.signal(PANDA_RECOVERY_SIGNAL, recovery_signal_handler)
 
   count = 0
   first_run = True
@@ -238,6 +248,12 @@ def main() -> None:
       cloudlog.exception("pandad.uncaught_exception")
       continue
 
+    if recovery_requested:
+      # a request that arrived during setup: set up again, with the panda reset
+      recovery_requested = False
+      first_run = True
+      continue
+
     first_run = False
 
     # run pandad with all connected serials as arguments
@@ -247,6 +263,12 @@ def main() -> None:
     process = None
     if do_exit:
       break
+
+    if recovery_requested:
+      recovery_requested = False
+      # reset the panda on the next pass (the startup path), without rebooting AGNOS
+      first_run = True
+      continue
 
     lease = _active_direct_panda_lease()
     if returncode == TSS3_ORACLE_HANDOFF_EXIT_CODE and lease is None:

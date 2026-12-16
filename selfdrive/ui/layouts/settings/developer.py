@@ -31,6 +31,11 @@ DESCRIPTIONS = {
     "Archiving pauses before storage becomes unsafe. While enabled, a read-only download page is available to private-network " +
     "devices at http://&lt;comma-ip&gt;:8089. Logs and video may contain sensitive data."
   ),
+  'panda_auto_recovery': tr_noop(
+    "Experimental passive 1 Hz watchdog for Panda/CAN communication failures. It never sends diagnostic CAN traffic. " +
+    "After repeated failure it waits until openpilot is disengaged and car/GPS speed confirms a stop, then resets the Panda " +
+    "communication stack without rebooting the comma. It never re-engages openpilot automatically."
+  ),
 }
 
 
@@ -88,6 +93,13 @@ class DeveloperLayout(Widget):
       callback=self._on_diagnostic_archive,
     )
 
+    self._panda_auto_recovery_toggle = toggle_item(
+      lambda: tr("Panda Communication Auto-Recovery (Experimental)"),
+      description=lambda: tr(self._params.get("PandaAutoRecoveryStatus") or DESCRIPTIONS["panda_auto_recovery"]),
+      initial_state=self._params.get_bool("PandaAutoRecoveryEnabled"),
+      callback=self._on_panda_auto_recovery,
+    )
+
     self._ui_debug_toggle = toggle_item(
       lambda: tr("UI Debug Mode"),
       description="",
@@ -104,6 +116,7 @@ class DeveloperLayout(Widget):
       self._long_maneuver_toggle,
       self._alpha_long_toggle,
       self._diagnostic_archive_toggle,
+      self._panda_auto_recovery_toggle,
       self._ui_debug_toggle,
     ], line_separator=True, spacing=0)
 
@@ -152,6 +165,7 @@ class DeveloperLayout(Widget):
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
       ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
+      ("PandaAutoRecoveryEnabled", self._panda_auto_recovery_toggle),
       ("ShowDebugInfo", self._ui_debug_toggle),
     ):
       item.action_item.set_state(self._params.get_bool(key))
@@ -166,6 +180,11 @@ class DeveloperLayout(Widget):
     if not state:
       self._params.remove("DiagnosticArchiveStatus")
       self._params.remove("DiagnosticArchiveUrl")
+
+  def _on_panda_auto_recovery(self, state: bool):
+    self._params.put_bool("PandaAutoRecoveryEnabled", state)
+    if not state:
+      self._params.remove("PandaAutoRecoveryStatus")
 
   def _on_enable_adb(self, state: bool):
     self._params.put_bool("AdbEnabled", state)

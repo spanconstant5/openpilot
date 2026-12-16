@@ -97,6 +97,12 @@ def run_speed_limit_reader(started: bool, params: Params, CP: car.CarParams, fro
 def run_tailscale(started: bool, params: Params, CP: car.CarParams, frogpilot_toggles: SimpleNamespace) -> bool:
   return frogpilot_paths.TAILSCALED_PATH.is_file()
 
+def panda_auto_recovery(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool("PandaAutoRecoveryEnabled")
+
+def tss3_postdrive_reboot(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool("Tss3PostDriveReboot")
+
 procs = [
   DaemonProcess("manage_athenad", "system.athena.manage_athenad", "AthenadPid"),
 
@@ -130,6 +136,8 @@ procs = [
   PythonProcess("dmonitoringd", "selfdrive.monitoring.dmonitoringd", driverview, enabled=(WEBCAM or not PC)),
   PythonProcess("qcomgpsd", "system.qcomgpsd.qcomgpsd", qcomgps, enabled=TICI),
   PythonProcess("pandad", "selfdrive.pandad.pandad", always_run),
+  PythonProcess("pandarecoveryd", "system.diagnostics.panda_recoveryd", panda_auto_recovery),
+  PythonProcess("postdriverebootd", "system.postdrive_rebootd", tss3_postdrive_reboot),
   PythonProcess("tss3oracled", "selfdrive.car.toyota_tss3_oracle_auto", tss3_oracle_auto),
   PythonProcess("paramsd", "selfdrive.locationd.paramsd", only_onroad),
   PythonProcess("lagd", "selfdrive.locationd.lagd", only_onroad),
