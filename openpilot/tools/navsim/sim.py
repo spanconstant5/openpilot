@@ -47,7 +47,7 @@ TURN_SPEED = 6.0  # m/s through a 90 degree junction turn
 class WorldMapRenderer(MapRenderer):
   """mapsd's MapRenderer with tiles cut from a navsim world instead of a Protomaps archive."""
 
-  def __init__(self, world: World):  # noqa: super().__init__ needs an archive; set up the same attributes instead
+  def __init__(self, world: World):  # no super().__init__(): needs an archive; set the same attributes instead
     self.world = world
     self.zoom = ZOOM
     self.archive = None
@@ -274,14 +274,18 @@ class Sample:
   desire: int
   action: np.ndarray  # (2,) label curvature, accel
   t_index: int  # sim step
+  plan_pos: np.ndarray | None = None  # set when the plan label comes from an expert rollout (DAgger samples)
+  plan_vel: np.ndarray | None = None
 
 
 @dataclass
 class EpisodeConfig:
   sample_every: int = 10  # sim steps between recorded samples (2 Hz)
   perturb_prob: float = 0.015  # chance per step to start a steering perturbation
-  gps_noise: float = 1.5  # m
-  bearing_noise: float = 1.5  # degrees
+  gps_noise: float = 1.0  # m, std of a slowly drifting position error (like a Kalman-filtered fix)
+  bearing_noise: float = 1.0  # degrees, std of a slowly drifting heading error
+  gps_jitter: float = 0.3  # m of independent noise per fix on top
+  gps_tau: float = 10.0  # s, correlation time of the drift
   max_seconds: float = 900.0
   render: bool = True
 
@@ -321,13 +325,21 @@ class Episode:
     self.perturb_value = 0.0
     self.step_count = 0
     self.instruction = None
+    self.gps_bias = self.rng.normal(0, self.cfg.gps_noise, 2)
+    self.bearing_bias = float(self.rng.normal(0, self.cfg.bearing_noise))
+    self.gps_step = 0
 
   # -- observation -------------------------------------------------------------------------------------------------
   def gps(self) -> tuple[float, float, float]:
     """Noisy (longitude, latitude, bearing clockwise from north) like gpsLocationExternal."""
-    noisy = np.array([self.car.x, self.car.y]) + self.rng.normal(0, self.cfg.gps_noise, 2)
+    rho = math.exp(-(self.step_count - self.gps_step) * DT / self.cfg.gps_tau)
+    self.gps_step = self.step_count
+    w = math.sqrt(max(0.0, 1.0 - rho * rho))
+    self.gps_bias = rho * self.gps_bias + w * self.rng.normal(0, self.cfg.gps_noise, 2)
+    self.bearing_bias = rho * self.bearing_bias + w * float(self.rng.normal(0, self.cfg.bearing_noise))
+    noisy = np.array([self.car.x, self.car.y]) + self.gps_bias + self.rng.normal(0, self.cfg.gps_jitter, 2)
     lon, lat = self.world.to_lonlat(noisy)
-    bearing = (90.0 - math.degrees(self.car.yaw) + self.rng.normal(0, self.cfg.bearing_noise)) % 360.0
+    bearing = (90.0 - math.degrees(self.car.yaw) + self.bearing_bias + self.rng.normal(0, 0.3)) % 360.0
     return float(lon), float(lat), bearing
 
   def observe(self) -> dict:
@@ -387,6 +399,69 @@ def run_expert_episode(trip: Trip, config: EpisodeConfig | None = None, seed: in
                             desire, np.array([curvature, accel], dtype=np.float32), ep.step_count))
     traj.append((ep.car.x, ep.car.y, ep.car.yaw, ep.car.v, ep.car.a, ep.car.curvature))
     ep.apply(curvature, accel)
+    off_max = max(off_max, ep.lateral_error())
+    if ep.expert.done and ep.car.v < 0.2:
+      stopped_for += 1
+      if stopped_for > 10:
+        break
+  return EpisodeLog(samples, np.array(traj), ep.expert.done, off_max, trip, ep.ref)
+
+
+def expert_rollout(ep: Episode, seconds: float = 10.0) -> np.ndarray:
+  """What the expert would do from the car's current state: (steps, 6) like EpisodeLog.traj, without touching the episode."""
+  car = Vehicle(ep.car.x, ep.car.y, ep.car.yaw, ep.car.v, ep.car.a, ep.car.curvature)
+  expert = Expert(ep.ref)
+  expert.s = ep.expert.s
+  traj = []
+  for _ in range(int(seconds / DT) + 1):
+    traj.append((car.x, car.y, car.yaw, car.v, car.a, car.curvature))
+    if expert.done and car.v < 0.2:
+      break
+    car.step(*expert.command(car))
+  return np.array(traj)
+
+
+def run_dagger_episode(trip: Trip, policy, config: EpisodeConfig | None = None, seed: int = 0,
+                       renderer: WorldMapRenderer | None = None, takeover: float = 4.0, release: float = 1.0,
+                       model_every: int = 2) -> EpisodeLog:
+  """Let ``policy`` (obs -> {'action': [curvature, accel]}) drive and label every visited state with the expert (DAgger).
+
+  The expert takes over when the car is ``takeover`` meters off the path, or stalls, and hands back once it is
+  within ``release`` meters, so one trip covers the policy's mistakes and the recoveries from them. Plan labels come
+  from an expert rollout from each sampled state, not from the policy's own trajectory.
+  """
+  ep = Episode(trip, config, seed, renderer)
+  cfg = ep.cfg
+  samples: list[Sample] = []
+  traj = []
+  off_max = 0.0
+  max_steps = int(cfg.max_seconds / DT)
+  expert_driving, expert_until, stopped_for, last_progress, last_progress_step = False, 0, 0, 0.0, 0
+  out = None
+  while ep.step_count < max_steps:
+    desire, curvature, accel = ep.label()
+    k = ep.step_count
+    if k % model_every == 0 or out is None:
+      obs = ep.observe()
+      out = policy(obs)
+      if k % cfg.sample_every == 0:
+        pos, vel = plan_targets(expert_rollout(ep), 0)
+        samples.append(Sample(obs['map'], obs['nav_instructions'], obs['nav_state'], obs['route_points'], obs['ego'],
+                              desire, np.array([curvature, accel], dtype=np.float32), k, pos, vel))
+    err = ep.lateral_error()
+    if ep.expert.s > last_progress + 5.0:
+      last_progress, last_progress_step = ep.expert.s, k
+    if not expert_driving and (err > takeover or (k - last_progress_step > int(8 / DT) and not ep.expert.done)):
+      expert_driving, expert_until = True, k + int(2.0 / DT)
+    elif expert_driving and err < release and k >= expert_until:
+      expert_driving = False
+      last_progress_step = k
+    if expert_driving or ep.expert.done:
+      cmd = (curvature, accel)
+    else:
+      cmd = (float(out['action'][0]), float(out['action'][1]))
+    traj.append((ep.car.x, ep.car.y, ep.car.yaw, ep.car.v, ep.car.a, ep.car.curvature))
+    ep.apply(*cmd, perturb=False)
     off_max = max(off_max, ep.lateral_error())
     if ep.expert.done and ep.car.v < 0.2:
       stopped_for += 1

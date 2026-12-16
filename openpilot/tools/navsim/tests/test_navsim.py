@@ -165,3 +165,16 @@ def test_train_distill_eval_export(tmp_path, trip):
 
   info = export_onnx(tmp_path / 'student' / 'model.pt', tmp_path / 'student.onnx')
   assert info['max_abs_diff'] < 1e-3
+
+
+def test_dagger_episode_labels_policy_states(trip):
+  from openpilot.tools.navsim.sim import run_dagger_episode
+
+  def drifting_policy(obs):  # steers slightly left all the time, so the expert has to take over and recover
+    return {'action': np.array([0.004, 1.0])}
+
+  log = run_dagger_episode(trip, drifting_policy, EpisodeConfig(), seed=2, renderer=WorldMapRenderer(trip.world), takeover=3.0)
+  assert log.completed
+  assert log.off_route_max > 2.0  # the policy really drove
+  assert all(s.plan_pos is not None and s.plan_pos.shape == (PLAN_LEN, 2) for s in log.samples)
+  assert any(s.action[0] < 0 for s in log.samples)  # expert labels steer back right

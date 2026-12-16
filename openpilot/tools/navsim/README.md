@@ -47,13 +47,13 @@ world.py      road networks: procedural towns with an interstate, or route-learn
 routing.py    edge-based Dijkstra with turn costs and alternatives -> Mapbox-shaped routes -> av_route.select_route
 nav.py        navd-equivalent instructions and the model's nav encodings
 sim.py        bicycle model at 20 Hz, lane-level reference path, expert driver, map rendering, labels
-dataset.py    parallel expert rollouts with DART-style perturbations -> .npz shards
+dataset.py    parallel expert rollouts with DART-style perturbations, or DAgger rollouts of a model -> .npz shards
 models.py     NavNetSmall (~0.4M params) and NavNetBig (~6.2M params), same interface
 train.py      training, warm start (--init) and distillation (--teacher)
 evaluate.py   closed-loop driving: completion, off-route, stalls, lateral error, desire agreement
 export.py     ONNX export with onnxruntime verification
 live.py       builds the same inputs from cereal messages (navRoute, navInstruction, GPS, the map frame)
-pipeline.py   the starter pipeline: data -> big teacher -> small student -> eval -> ONNX
+pipeline.py   the starter pipeline: data -> big teacher -> small student -> DAgger round -> eval -> ONNX
 app/          the web app (stdlib HTTP server, one HTML page)
 ```
 
@@ -80,9 +80,26 @@ training drops the maneuvers after the first one 30% of the time and
 `live.py` falls back to the current maneuver. Filling `allManeuvers` in navd
 lets the models see further ahead.
 
+## Why DAgger
+
+Trained on expert driving alone, both models predicted turns and desires well
+(97 to 98% desire accuracy on towns they never saw) but drifted off the lane
+when driving themselves: the expert never leaves the path, so the data never
+shows how to get back to it. A DAgger round fixes that: the small model drives,
+the expert labels every state it reaches (and takes over past 4 m so the trip
+continues), and both models are retrained on the mix. Plan labels for those
+states come from an expert rollout from the same state. Run more rounds with
+`--dagger-rounds`, or by hand with `gen --policy`.
+
+GPS in the sim is a slowly drifting error (1 m, 10 s correlation) plus 0.3 m
+of jitter, closer to a filtered fix than independent noise per frame.
+
 ## Training newer models off the starter
 
 ```bash
+# DAgger: let a model drive and have the expert label where it goes
+python -m openpilot.tools.navsim gen --out navsim_runs/data/dagger2 --worlds procedural:0-59 --episodes 8 --policy navsim_runs/runs/small_r1/model.pt
+
 # more data, including real roads from your route-learning maps
 python -m openpilot.tools.navsim gen --out navsim_runs/data/more --worlds procedural:100-199 path/to/area.map.json --episodes 12
 

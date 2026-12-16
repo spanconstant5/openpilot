@@ -27,14 +27,30 @@ class DatasetSpec:
   sample_every: int = 10
   perturb_prob: float = 0.015
   modes: tuple = (0, 1, 2)  # RouteMode values to sample trips from
+  policy: str | None = None  # checkpoint: let this model drive and label its states with the expert (DAgger)
+
+
+_POLICIES: dict = {}
+
+
+def _policy(checkpoint: str):
+  """One model per worker process, single-threaded so the pool's workers don't fight over cores."""
+  if checkpoint not in _POLICIES:
+    import torch
+    from openpilot.tools.navsim.evaluate import ModelDriver
+    from openpilot.tools.navsim.train import load_checkpoint
+    torch.set_num_threads(1)
+    _POLICIES[checkpoint] = ModelDriver(load_checkpoint(checkpoint)[0])
+  return _POLICIES[checkpoint]
 
 
 def _episode_batch(world_spec: str, episode_seeds: list[int], spec: dict) -> dict:
   from openpilot.selfdrive.navigation.av_route import RouteMode
   from openpilot.tools.navsim.routing import random_trip
-  from openpilot.tools.navsim.sim import EpisodeConfig, WorldMapRenderer, plan_targets, run_expert_episode
+  from openpilot.tools.navsim.sim import EpisodeConfig, WorldMapRenderer, plan_targets, run_dagger_episode, run_expert_episode
   from openpilot.tools.navsim.world import load_world
 
+  policy = _policy(spec['policy']) if spec.get('policy') else None
   world = load_world(world_spec)
   renderer = WorldMapRenderer(world)
   out = {k: [] for k in KEYS}
@@ -45,7 +61,8 @@ def _episode_batch(world_spec: str, episode_seeds: list[int], spec: dict) -> dic
       trip = random_trip(world, rng, RouteMode(int(rng.choice(spec['modes']))))
     except RuntimeError:
       continue
-    log = run_expert_episode(trip, EpisodeConfig(sample_every=spec['sample_every'], perturb_prob=spec['perturb_prob']), seed, renderer)
+    cfg = EpisodeConfig(sample_every=spec['sample_every'], perturb_prob=spec['perturb_prob'])
+    log = run_dagger_episode(trip, policy, cfg, seed, renderer) if policy else run_expert_episode(trip, cfg, seed, renderer)
     stats['episodes'] += 1
     stats['completed'] += int(log.completed)
     for step in trip.route['legs'][0]['steps']:
@@ -53,7 +70,7 @@ def _episode_batch(world_spec: str, episode_seeds: list[int], spec: dict) -> dic
       key = f"{m['type']}:{m.get('modifier', '')}"
       stats['maneuvers'][key] = stats['maneuvers'].get(key, 0) + 1
     for s in log.samples:
-      pos, vel = plan_targets(log.traj, s.t_index)
+      pos, vel = (s.plan_pos, s.plan_vel) if s.plan_pos is not None else plan_targets(log.traj, s.t_index)
       out['map'].append(s.map)
       out['nav_instructions'].append(s.nav_instructions.astype(np.uint8))
       out['nav_state'].append(s.nav_state.astype(np.float16))

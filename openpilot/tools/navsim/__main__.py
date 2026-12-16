@@ -17,6 +17,9 @@ import json
 import pathlib
 import sys
 
+STARTER_KNOBS = ('big_epochs', 'big_max_samples', 'small_epochs', 'small_max_samples', 'eval_worlds', 'eval_trips',
+                 'dagger_rounds', 'dagger_episodes', 'dagger_epochs')
+
 
 def expand_worlds(specs: list[str]) -> list[str]:
   out = []
@@ -31,7 +34,7 @@ def expand_worlds(specs: list[str]) -> list[str]:
 
 def cmd_gen(args):
   from openpilot.tools.navsim.dataset import DatasetSpec, generate
-  spec = DatasetSpec(worlds=expand_worlds(args.worlds), episodes_per_world=args.episodes, seed=args.seed)
+  spec = DatasetSpec(worlds=expand_worlds(args.worlds), episodes_per_world=args.episodes, seed=args.seed, policy=args.policy)
   meta = generate(spec, args.out, args.workers, progress=lambda p: print(f"{p['done']}/{p['total']} jobs, {p['samples']} samples", flush=True))
   print(json.dumps({k: v for k, v in meta.items() if k != 'spec'}, indent=2))
 
@@ -69,7 +72,7 @@ def cmd_export(args):
 def cmd_starter(args):
   from openpilot.tools.navsim.pipeline import StarterConfig, run_starter
   cfg = StarterConfig(root=args.out, quick=args.quick)
-  for k in ('big_epochs', 'big_max_samples', 'small_epochs', 'small_max_samples', 'eval_worlds', 'eval_trips'):
+  for k in STARTER_KNOBS:
     if getattr(args, k) is not None:
       setattr(cfg, k, getattr(args, k))
   print(json.dumps(run_starter(cfg, log=lambda m: print(m, flush=True)), indent=2, default=str))
@@ -90,6 +93,7 @@ def main(argv=None):
   g.add_argument('--episodes', type=int, default=12, help='episodes per world')
   g.add_argument('--seed', type=int, default=0)
   g.add_argument('--workers', type=int, default=None)
+  g.add_argument('--policy', help='checkpoint to drive with; the expert labels the states it visits (DAgger)')
   g.set_defaults(fn=cmd_gen)
 
   t = sub.add_parser('train', help='train, fine-tune (--init) or distill (--teacher) a model')
@@ -122,7 +126,7 @@ def main(argv=None):
   s = sub.add_parser('starter', help='build the starter models end to end')
   s.add_argument('--out', default='navsim_runs')
   s.add_argument('--quick', action='store_true', help='a few minutes, for a smoke test')
-  for k in ('big_epochs', 'big_max_samples', 'small_epochs', 'small_max_samples', 'eval_worlds', 'eval_trips'):
+  for k in STARTER_KNOBS:
     s.add_argument('--' + k.replace('_', '-'), type=int, dest=k)
   s.set_defaults(fn=cmd_starter)
 
