@@ -26,7 +26,7 @@ From the repository root, with PyTorch installed (`pip install torch onnx onnxru
 ```bash
 export PYTHONPATH=$PWD
 python -m openpilot.tools.navsim starter --out navsim_runs --quick   # 5-minute smoke test of everything
-python -m openpilot.tools.navsim starter --out navsim_runs           # the real starter models (a few hours on a CPU)
+python -m openpilot.tools.navsim starter --out navsim_runs           # retrain the starter models yourself (several hours on a CPU)
 python -m openpilot.tools.navsim app --root navsim_runs              # open http://localhost:8765
 ```
 
@@ -98,13 +98,13 @@ of jitter, closer to a filtered fix than independent noise per frame.
 
 ```bash
 # DAgger: let a model drive and have the expert label where it goes
-python -m openpilot.tools.navsim gen --out navsim_runs/data/dagger2 --worlds procedural:0-59 --episodes 8 --policy navsim_runs/runs/small_r1/model.pt
+python -m openpilot.tools.navsim gen --out navsim_runs/data/dagger2 --worlds procedural:0-59 --episodes 8 --policy navsim_runs/runs/starter_small/model.pt
 
 # more data, including real roads from your route-learning maps
 python -m openpilot.tools.navsim gen --out navsim_runs/data/more --worlds procedural:100-199 path/to/area.map.json --episodes 12
 
 # fine-tune the big model on it (warm start keeps every layer whose shape still matches)
-python -m openpilot.tools.navsim train --arch big --init navsim_runs/runs/big/model.pt \
+python -m openpilot.tools.navsim train --arch big --init navsim_runs/runs/starter_big/model.pt \
   --data navsim_runs/data/train navsim_runs/data/more --val navsim_runs/data/val --out navsim_runs/runs/big2 --epochs 3
 
 # distill a new small model from it
@@ -120,9 +120,39 @@ A new architecture only needs to keep the input and output names in
 distillation, evaluation, export and app. Checkpoints record their lineage
 (teacher and warm-start parents), so each run says what it came from.
 
-The starter checkpoints are in `starter/` (`small.pt`, `big.pt`, with their
-metrics). ONNX files are tracked by git LFS in this repository, so export them
-locally with the command above instead of committing them.
+## Starter models
+
+The two starter models ship in `starter/small` and `starter/big` (weights,
+training log and driving test). The app copies them into its runs as
+`starter_small` and `starter_big`, so you can drive them or train from them
+right away (`--init navsim_runs/runs/starter_big/model.pt`). ONNX files are
+tracked by git LFS in this repository, so export them locally with the command
+above instead of committing them. Both export and match PyTorch to within 1e-4.
+
+Driving test: 20 trips, 4 in each of five towns neither model trained on
+(`procedural:2000-2004`), the model steering and setting speed on its own.
+Desire accuracy is on the held-out validation set.
+
+| model | parameters | trips finished | lane error mean / max | desire accuracy | plan error (avg / at 10 s) |
+| --- | --- | --- | --- | --- | --- |
+| small | 0.4 M | 20 of 20 | 1.10 m / 5.5 m | 98.4% | 1.64 m / 7.1 m |
+| big | 6.2 M | 17 of 20 | 1.12 m / 6.1 m | 98.4% | 1.81 m / 9.0 m |
+
+How they were made:
+
+1. Expert data: 60 towns, 12 trips each, about 210k frames, plus a 13.7k-frame
+   validation set from separate towns.
+2. small: trained from scratch on the expert data plus DAgger round 1 (480 trips
+   driven by an earlier small model, 170k frames), then fine-tuned with DAgger
+   round 2 (480 trips driven by itself, 141k frames).
+3. big: warm-started from an expert-data big model, fine-tuned on the same
+   expert and DAgger data (120k-frame sample, 2 epochs).
+
+The small model is the better driver for now because the DAgger rounds were
+driven by small models. The next round to run is DAgger with the big model as
+the driver (`gen --policy navsim_runs/runs/starter_big/model.pt`), then
+fine-tune both. Right lane changes are the weakest desire (about 50% recall on
+validation): they are rare in the data, so more trips with right exits will help.
 
 ## Limits
 

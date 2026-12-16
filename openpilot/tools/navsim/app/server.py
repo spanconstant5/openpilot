@@ -14,6 +14,7 @@ import math
 import os
 import pathlib
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -33,6 +34,7 @@ from openpilot.tools.navsim.world import World, load_world
 
 HERE = pathlib.Path(__file__).parent
 REPO = HERE.parents[3]
+STARTER_DIR = pathlib.Path(__file__).resolve().parents[1] / 'starter'
 NAME_RE = re.compile(r'^[A-Za-z0-9_.-]{1,64}$')
 WORLD_RE = re.compile(r'^(procedural:\d{1,6}|[^\0]{1,512}\.map\.json)$')
 
@@ -124,11 +126,19 @@ class App:
     (self.root / 'data').mkdir(parents=True, exist_ok=True)
     (self.root / 'runs').mkdir(parents=True, exist_ok=True)
     (self.root / 'jobs').mkdir(parents=True, exist_ok=True)
+    self.seed_starters()
     self.worlds: dict[str, tuple[World, WorldMapRenderer]] = {}
     self.drives: dict[str, Drive] = {}
     self.jobs: dict[str, dict] = {}
     self.models: dict[str, object] = {}
     self.lock = threading.Lock()
+
+  def seed_starters(self):
+    # The shipped starter models show up as runs starter_small and starter_big, ready to drive or train from.
+    for src in sorted(STARTER_DIR.glob('*/model.pt')):
+      dst = self.root / 'runs' / f'starter_{src.parent.name}'
+      if not dst.exists():
+        shutil.copytree(src.parent, dst)
 
   # ---- worlds and routes ------------------------------------------------------------------------------------------
   def world(self, spec: str) -> tuple[World, WorldMapRenderer]:
