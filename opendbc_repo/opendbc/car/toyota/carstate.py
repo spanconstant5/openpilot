@@ -151,8 +151,9 @@ class CarState(CarStateBase):
     ret.accFaulted = self.tss3_acc_faulted
 
     if self.CP.flags & ToyotaFlags.HAS_BSM:
-      ret.leftBlindspot = bool(cp_cam.vl["BSM"]["L_ADJACENT"] or cp_cam.vl["BSM"]["L_APPROACHING"])
-      ret.rightBlindspot = bool(cp_cam.vl["BSM"]["R_ADJACENT"] or cp_cam.vl["BSM"]["R_APPROACHING"])
+      bsm = (can_parsers[Bus.chassis] if self.CP.carFingerprint == CAR.TOYOTA_COROLLA_TSS3 else cp_cam).vl["BSM"]
+      ret.leftBlindspot = bool(bsm["L_ADJACENT"] or bsm["L_APPROACHING"])
+      ret.rightBlindspot = bool(bsm["R_ADJACENT"] or bsm["R_APPROACHING"])
 
     button_events = []
     if self.CP.flags & ToyotaFlags.HYBRID:
@@ -462,15 +463,19 @@ class CarState(CarStateBase):
       ("LKAS_HUD", 1),
       ("PCS_HUD", 1),
     ]
-    if CP.flags & ToyotaFlags.HAS_BSM:
+    corolla_bsm = CP.carFingerprint == CAR.TOYOTA_COROLLA_TSS3 and bool(CP.flags & ToyotaFlags.HAS_BSM)
+    if CP.flags & ToyotaFlags.HAS_BSM and not corolla_bsm:
       cam_messages.append(("BSM", 1))
-    return {
+    parsers = {
       Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, pt_bus),
       Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_messages, TSS3_SOURCE_BUS),
       # frames panda rejected are echoed back on bus + 192
       Bus.loopback: CANParser(DBC[CP.carFingerprint][Bus.pt], [("CONTROL_REQUEST", float('nan'))], pt_bus + 192),
       Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [("SIGNER_REQUEST", float('nan'))], signer_bus + 192),
     }
+    if corolla_bsm:
+      parsers[Bus.chassis] = CANParser(DBC[CP.carFingerprint][Bus.pt], [("BSM", float('nan'))], TSS3_CHASSIS_BUS)
+    return parsers
 
   @staticmethod
   def get_can_parsers(CP):
