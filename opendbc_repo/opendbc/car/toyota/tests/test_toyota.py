@@ -344,8 +344,24 @@ class TestToyotaTSS3CarInterface(unittest.TestCase):
       expected_control_bus = TSS3_SOURCE_BUS if self.car_model == CAR.TOYOTA_COROLLA_TSS3 else TSS3_CHASSIS_BUS
       self.assertEqual((self.ci.CC.signer.signer_bus, self.ci.CC.signer.publication_bus),
                        (expected_control_bus, expected_control_bus))
-      self.assertEqual(bool(CP.flags & ToyotaFlags.HAS_BSM), self.car_model != CAR.TOYOTA_COROLLA_TSS3)
+      self.assertTrue(CP.flags & ToyotaFlags.HAS_BSM)
     self.assertTrue(self.params(alpha_long=False, is_release=True).dashcamOnly)
+
+  def test_corolla_bsm_from_chassis_bus(self):
+    if self.car_model != CAR.TOYOTA_COROLLA_TSS3:
+      raise unittest.SkipTest("Corolla only")
+    self.assertEqual(self.ci.can_parsers[Bus.chassis].bus, TSS3_CHASSIS_BUS)
+    # 0x3F6 from a 2025 Corolla Hybrid drive: idle, R_APPROACHING, R_ADJACENT
+    for payload, left, right in (("80ea6e0180ba0000", False, False), ("80ee6e0180ba0000", False, True),
+                                 ("82ea6e0180ba0000", False, True)):
+      with self.subTest(payload=payload):
+        state = self.update(extra=[CanData(0x3F6, bytes.fromhex(payload), TSS3_CHASSIS_BUS)])
+        self.assertEqual((state.leftBlindspot, state.rightBlindspot), (left, right))
+        self.assertTrue(state.canValid)
+    # no 0x3F6 on the chassis bus (a car without BSM) must not invalidate CAN
+    state = self.update(ci=self.interface())
+    self.assertTrue(state.canValid)
+    self.assertFalse(state.leftBlindspot or state.rightBlindspot)
 
   def test_carstate(self):
     pt_bus = TSS3_SOURCE_BUS if self.car_model == CAR.TOYOTA_COROLLA_TSS3 else TSS3_CHASSIS_BUS
