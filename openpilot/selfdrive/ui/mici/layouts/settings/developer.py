@@ -124,6 +124,11 @@ class DeveloperLayoutMici(NavScroller):
                   "logs are retained with hard links, normally not a second physical copy. While enabled, use " +
                   "http://<comma-ip>:8089 from the same private network. Logs and video may contain sensitive data."
     )
+    self._panda_auto_recovery_toggle = BigParamControl(
+      "panda communication\nauto-recovery", "PandaAutoRecoveryEnabled",
+      description="Experimental passive 1 Hz health watchdog. After repeated failure it waits until openpilot is disengaged " +
+                  "and car/GPS speed confirms a stop, then resets Panda communications without rebooting or automatically re-engaging."
+    )
     self._debug_mode_toggle = BigParamControl("ui debug mode", "ShowDebugInfo",
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked), gui_app.set_show_fps(checked)),
                                               description="Show touch locations and the UI frame rate.")
@@ -140,6 +145,7 @@ class DeveloperLayoutMici(NavScroller):
       self._alpha_long_toggle,
       self._always_hold_toggle,
       self._diagnostic_archive_toggle,
+      self._panda_auto_recovery_toggle,
       self._debug_mode_toggle,
       self._navigation_toggle,
       self._cellular_off_toggle,
@@ -153,6 +159,7 @@ class DeveloperLayoutMici(NavScroller):
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
       (HOLD_KEY, self._always_hold_toggle),
       ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
+      ("PandaAutoRecoveryEnabled", self._panda_auto_recovery_toggle),
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
       ("CellularDisabled", self._cellular_off_toggle),
