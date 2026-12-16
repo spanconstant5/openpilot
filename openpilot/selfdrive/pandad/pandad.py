@@ -13,6 +13,7 @@ from openpilot.common.basedir import BASEDIR
 from openpilot.common.params import Params
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.swaglog import cloudlog
+from openpilot.selfdrive.pandad.signals import PANDA_RECOVERY_SIGNAL
 from openpilot.starpilot.panda_wake import FirmwareChoice, firmware_path, startup_choice
 
 
@@ -185,6 +186,7 @@ def wait_for_internal_panda(timeout: int = 15) -> bool:
 
 def main() -> None:
   direct_lease_requested = False
+  recovery_requested = False
 
   # signal pandad to close the relay and exit
   def signal_handler(signum, frame):
@@ -202,6 +204,13 @@ def main() -> None:
       return
     direct_lease_requested = True
     cloudlog.info(f"Direct-Panda lease requested: {lease}")
+    if process is not None and process.poll() is None:
+      process.send_signal(signal.SIGINT)
+
+  def recovery_signal_handler(signum, frame):
+    nonlocal recovery_requested
+    recovery_requested = True
+    cloudlog.warning("Passive Panda health watchdog requested a communication-stack recovery")
     if process is not None and process.poll() is None:
       process.send_signal(signal.SIGINT)
 
@@ -224,6 +233,7 @@ def main() -> None:
   signal.signal(signal.SIGINT, signal_handler)
   signal.signal(signal.SIGTERM, signal_handler)
   signal.signal(DIRECT_PANDA_LEASE_SIGNAL, direct_lease_signal_handler)
+  signal.signal(PANDA_RECOVERY_SIGNAL, recovery_signal_handler)
 
   # check health for lost heartbeat
   try:
@@ -248,6 +258,9 @@ def main() -> None:
         hold_direct_panda_lease(lease)
       continue
 
+    # A recovery request is serviced by the reset at the top of this pass
+    # (the same path used after a real Panda failure, without rebooting AGNOS).
+    recovery_requested = False
     try:
       cloudlog.event("pandad.flash_and_connect", count=count)
       if (count % 2) == 0:
