@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>navsim: nav-conditioned driving</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#2a2f3a; --text:#e6e8ec; --muted:#8b93a3; --accent:#4f8cff; --good:#3fb950; --warn:#d29922; --bad:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; gap:16px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header nav button { background:none; border:none; color:var(--muted); padding:6px 10px; cursor:pointer; font-size:14px; border-radius:6px; }
+  header nav button.on { color:var(--text); background:var(--panel); }
+  main { display:none; padding:12px 16px; gap:12px; }
+  main.on { display:grid; }
+  #sim { grid-template-columns: minmax(420px, 1fr) 420px; }
+  #train { grid-template-columns: 420px 1fr; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .panel h2 { font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 8px; font-weight:600; }
+  label { display:block; color:var(--muted); font-size:12px; margin:6px 0 2px; }
+  input, select { width:100%; background:#0c0e12; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:13px; }
+  .row { display:flex; gap:8px; align-items:end; } .row > * { flex:1; }
+  button.act { background:var(--accent); color:white; border:none; border-radius:6px; padding:7px 12px; cursor:pointer; font-size:13px; }
+  button.ghost { background:none; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 10px; cursor:pointer; }
+  canvas { display:block; width:100%; background:#0b0d10; border-radius:6px; }
+  #worldCanvas { height: calc(100vh - 140px); min-height:480px; cursor:crosshair; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; }
+  th { color:var(--muted); font-weight:500; }
+  tr.sel td { color:var(--accent); }
+  .muted { color:var(--muted); font-size:12px; }
+  .bars div { display:flex; align-items:center; gap:6px; font-size:12px; margin:2px 0; }
+  .bars span.n { width:110px; color:var(--muted); }
+  .bars span.b { height:10px; background:var(--accent); border-radius:2px; }
+  .bars span.lab { color:var(--good); font-weight:600; }
+  #mapImg { width:256px; height:256px; image-rendering:pixelated; border-radius:6px; background:#000; }
+  pre { white-space:pre-wrap; font-size:11px; color:var(--muted); background:#0c0e12; padding:8px; border-radius:6px; max-height:160px; overflow:auto; margin:6px 0 0; }
+  .stack > .panel + .panel { margin-top:12px; }
+  .kv { display:grid; grid-template-columns: 130px 1fr; gap:2px 8px; font-size:12px; }
+  .kv span:nth-child(odd) { color:var(--muted); }
+  .pill { display:inline-block; padding:1px 6px; border-radius:10px; font-size:11px; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <h1>navsim</h1>
+  <nav><button id="tabSim" class="on">Simulate</button><button id="tabTrain">Data &amp; training</button></nav>
+  <span class="muted" id="rootInfo"></span>
+</header>
+
+<main id="sim" class="on">
+  <div class="panel">
+    <div class="row" style="margin-bottom:8px">
+      <div><label>World</label><input id="worldSpec" value="procedural:2000" title="procedural:N or a route-learning .map.json path"></div>
+      <div><label>Color roads by</label><select id="colorBy"><option value="class">road class</option><option value="av">AV score</option></select></div>
+      <div style="flex:0"><button class="ghost" id="loadWorld">Load</button></div>
+    </div>
+    <canvas id="worldCanvas"></canvas>
+    <div class="muted" style="margin-top:6px">Click a start, then a destination. Scroll to zoom, drag to pan.</div>
+  </div>
+  <div class="stack">
+    <div class="panel">
+      <h2>Route</h2>
+      <div class="row">
+        <div><label>Mode</label><select id="mode"><option value="0">Fastest</option><option value="1" selected>Blended</option><option value="2">Chill</option></select></div>
+        <div><label>Driver</label><select id="driver"><option value="expert">expert</option></select></div>
+      </div>
+      <div id="routeTable" class="muted" style="margin-top:8px">No route yet.</div>
+      <div class="row" style="margin-top:8px"><button class="act" id="driveBtn" disabled>Drive</button><button class="ghost" id="pauseBtn" disabled>Pause</button>
+        <div><label>Speed</label><select id="simSpeed"><option value="2">1x</option><option value="4" selected>2x</option><option value="10">5x</option></select></div></div>
+    </div>
+    <div class="panel">
+      <h2>What the model sees</h2>
+      <div class="row" style="align-items:flex-start">
+        <img id="mapImg" alt="map frame">
+        <div class="kv" id="navKv" style="flex:1"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Desire</h2>
+      <div class="bars" id="desireBars"><span class="muted">Drive with a model to see its desire output. The green name is the expert's label.</span></div>
+    </div>
+  </div>
+</main>
+
+<main id="train">
+  <div class="stack">
+    <div class="panel">
+      <h2>Generate data</h2>
+      <div class="row"><div><label>Dataset name</label><input id="genName" value="train"></div><div><label>Episodes per world</label><input id="genEps" value="12"></div></div>
+      <label>Worlds</label><input id="genWorlds" value="procedural:0-59">
+      <div style="margin-top:8px"><button class="act" data-job="gen">Generate</button></div>
+    </div>
+    <div class="panel">
+      <h2>Train</h2>
+      <div class="row"><div><label>Run name</label><input id="trName" value="small2"></div><div><label>Architecture</label><select id="trArch"><option>small</option><option>big</option></select></div></div>
+      <div class="row"><div><label>Data</label><input id="trData" value="train"></div><div><label>Validation</label><input id="trVal" value="val"></div></div>
+      <div class="row"><div><label>Epochs</label><input id="trEpochs" value="10"></div><div><label>Learning rate</label><input id="trLr" value="0.001"></div><div><label>Max samples</label><input id="trMax" value="0"></div></div>
+      <div class="row"><div><label>Start from run (warm start)</label><select id="trInit"><option value="">none</option></select></div><div><label>Teacher run (distill)</label><select id="trTeacher"><option value="">none</option></select></div></div>
+      <div style="margin-top:8px"><button class="act" data-job="train">Train</button></div>
+    </div>
+    <div class="panel">
+      <h2>Evaluate and export</h2>
+      <div class="row"><div><label>Run</label><select id="evRun"></select></div><div><label>Trips per world</label><input id="evTrips" value="4"></div></div>
+      <label>Evaluation worlds</label><input id="evWorlds" value="procedural:2000-2004">
+      <div class="row" style="margin-top:8px"><button class="act" data-job="eval">Evaluate</button><button class="ghost" data-job="export">Export ONNX</button></div>
+    </div>
+    <div class="panel">
+      <h2>Starter pipeline</h2>
+      <div class="muted">Data, a big teacher, a small model distilled from it, closed-loop evaluation and ONNX for both.</div>
+      <div class="row" style="margin-top:8px"><button class="act" data-job="starter">Run</button><button class="ghost" data-job="starter-quick">Quick smoke test</button></div>
+    </div>
+  </div>
+  <div class="stack">
+    <div class="panel"><h2>Runs</h2><div id="runs" class="muted">None yet.</div></div>
+    <div class="panel"><h2>Training curve</h2><div class="row"><div><select id="curveRun"></select></div></div><canvas id="curve" height="220" style="margin-top:8px"></canvas></div>
+    <div class="panel"><h2>Datasets</h2><div id="datasets" class="muted">None yet.</div></div>
+    <div class="panel"><h2>Jobs</h2><div id="jobs" class="muted">None yet.</div></div>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const api = async (path, body) => {
+  const r = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  const j = await r.json();
+  if (j && j.error) throw new Error(j.error);
+  return j;
+};
+const CLASS_COLORS = ['#e8b04b', '#d9d9d9', '#9aa3b2', '#5c6370', '#3d4350'];
+const MODE_NAMES = ['Fastest', 'Blended', 'Chill'];
+let world = null, view = {cx:0, cy:0, scale:0.3}, picks = [], route = null, drive = null, driveState = null, running = false, reference = null;
+
+// ---------- tabs ----------
+$('tabSim').onclick = () => { $('tabSim').classList.add('on'); $('tabTrain').classList.remove('on'); $('sim').classList.add('on'); $('train').classList.remove('on'); draw(); };
+$('tabTrain').onclick = () => { $('tabTrain').classList.add('on'); $('tabSim').classList.remove('on'); $('train').classList.add('on'); $('sim').classList.remove('on'); refresh(); };
+
+// ---------- world canvas ----------
+const cv = $('worldCanvas'), ctx = cv.getContext('2d');
+function resize() { const r = cv.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; draw(); }
+window.addEventListener('resize', resize);
+const toPx = (x, y) => [cv.width / 2 + (x - view.cx) * view.scale * devicePixelRatio, cv.height / 2 - (y - view.cy) * view.scale * devicePixelRatio];
+const toWorld = (px, py) => [view.cx + (px * devicePixelRatio - cv.width / 2) / (view.scale * devicePixelRatio), view.cy - (py * devicePixelRatio - cv.height / 2) / (view.scale * devicePixelRatio)];
+function avColor(s) { if (s == null) return '#444'; const t = Math.max(0, Math.min(1, s / 100)); return `hsl(${Math.round(t * 120)},70%,55%)`; }
+function line(pts, color, width, dash) {
+  if (!pts || pts.length < 2) return;
+  ctx.strokeStyle = color; ctx.lineWidth = width * devicePixelRatio; ctx.setLineDash(dash || []); ctx.beginPath();
+  pts.forEach((p, i) => { const [x, y] = toPx(p[0], p[1]); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); ctx.setLineDash([]);
+}
+function draw() {
+  ctx.fillStyle = '#0b0d10'; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!world) return;
+  const byAv = $('colorBy').value === 'av';
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const w of world.ways) {
+    const pts = []; for (let i = 0; i < w.p.length; i += 2) pts.push([w.p[i], w.p[i + 1]]);
+    const width = Math.max(1, (w.s === 0 ? 7 : w.s === 1 ? 5 : 3) * view.scale * 1.5);
+    line(pts, byAv ? avColor(w.av) : CLASS_COLORS[w.s] || '#666', width);
+  }
+  if (route) route.alternatives.forEach((a, i) => { if (i !== route.selected) line(a.geometry, 'rgba(120,140,170,.55)', 4, [6, 6]); });
+  if (route) line(route.alternatives[route.selected].geometry, '#4f8cff', 5);
+  if (reference) line(reference, 'rgba(255,255,255,.35)', 1.5);
+  picks.forEach((p, i) => { const [x, y] = toPx(p[0], p[1]); ctx.fillStyle = i ? '#f85149' : '#3fb950'; ctx.beginPath(); ctx.arc(x, y, 7 * devicePixelRatio, 0, 7); ctx.fill(); });
+  if (driveState) {
+    line(driveState.trail, '#d29922', 2);
+    if (driveState.plan) line(driveState.plan, '#3fb950', 3);
+    const [x, y] = toPx(driveState.car[0], driveState.car[1]), yaw = driveState.car[2];
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-yaw); ctx.fillStyle = '#fff';
+    const s = Math.max(6, 4.5 * view.scale) * devicePixelRatio; ctx.beginPath(); ctx.moveTo(s, 0); ctx.lineTo(-s * .7, s * .55); ctx.lineTo(-s * .7, -s * .55); ctx.closePath(); ctx.fill(); ctx.restore();
+  }
+}
+let dragging = null;
+cv.addEventListener('mousedown', (e) => { dragging = {x:e.offsetX, y:e.offsetY, cx:view.cx, cy:view.cy, moved:false}; });
+cv.addEventListener('mousemove', (e) => { if (!dragging) return; const dx = e.offsetX - dragging.x, dy = e.offsetY - dragging.y; if (Math.abs(dx) + Math.abs(dy) > 4) dragging.moved = true; view.cx = dragging.cx - dx / view.scale; view.cy = dragging.cy + dy / view.scale; draw(); });
+cv.addEventListener('mouseup', async (e) => {
+  const d = dragging; dragging = null; if (!d || d.moved || !world) return;
+  const p = toWorld(e.offsetX, e.offsetY);
+  if (picks.length >= 2) { picks = []; route = null; driveState = null; reference = null; }
+  picks.push(p); draw();
+  if (picks.length === 2) await planRoute();
+});
+cv.addEventListener('wheel', (e) => { e.preventDefault(); const before = toWorld(e.offsetX, e.offsetY); view.scale *= e.deltaY < 0 ? 1.15 : 1 / 1.15; const after = toWorld(e.offsetX, e.offsetY); view.cx += before[0] - after[0]; view.cy += before[1] - after[1]; draw(); }, {passive:false});
+$('colorBy').onchange = draw;
+
+async function loadWorld() {
+  try {
+    world = await api('/api/world?spec=' + encodeURIComponent($('worldSpec').value));
+    const [x0, y0, x1, y1] = world.bounds; view.cx = (x0 + x1) / 2; view.cy = (y0 + y1) / 2;
+    const r = cv.getBoundingClientRect(); view.scale = 0.9 * Math.min(r.width / (x1 - x0), r.height / (y1 - y0));
+    picks = []; route = null; driveState = null; reference = null; $('routeTable').textContent = world.name; $('driveBtn').disabled = true; draw();
+  } catch (err) { alert(err.message); }
+}
+$('loadWorld').onclick = loadWorld;
+$('mode').onchange = () => { if (picks.length === 2) planRoute(); };
+
+async function planRoute() {
+  try {
+    route = await api('/api/route', {world:$('worldSpec').value, start:picks[0], goal:picks[1], mode:+$('mode').value});
+    renderRouteTable(); $('driveBtn').disabled = false; draw();
+  } catch (err) { $('routeTable').textContent = err.message; route = null; }
+}
+function renderRouteTable() {
+  const rep = route.report, byIndex = {};
+  rep.candidates.forEach((c) => byIndex[c.index] = c);
+  let html = `<div class="muted">${MODE_NAMES[route.mode]}: your AV route selector scored ${rep.candidates.length} of ${route.alternatives.length} alternatives.</div><table><tr><th></th><th>min</th><th>km</th><th>turns</th><th>AV</th><th>conf</th><th>score</th></tr>`;
+  route.alternatives.forEach((a, i) => {
+    const c = byIndex[i];
+    html += `<tr class="${i === route.selected ? 'sel' : ''}" data-alt="${i}" style="cursor:pointer"><td>${i === route.selected ? '●' : ''}</td><td>${(a.duration / 60).toFixed(1)}</td><td>${(a.distance / 1000).toFixed(2)}</td><td>${c ? c.maneuvers : '-'}</td><td>${c ? c.av_score : '-'}</td><td>${c ? c.av_confidence : '-'}</td><td>${c ? c.score : 'over ETA budget'}</td></tr>`;
+  });
+  html += '</table><div class="muted" style="margin-top:6px">' + route.alternatives[route.selected].steps.map((s) => `${s.type}${s.modifier ? ' ' + s.modifier : ''} → ${s.name}`).join(' · ') + '</div>';
+  $('routeTable').innerHTML = html;
+  $('routeTable').querySelectorAll('tr[data-alt]').forEach((tr) => tr.onclick = () => { route.selected = +tr.dataset.alt; renderRouteTable(); draw(); });
+}
+
+// ---------- driving ----------
+$('driveBtn').onclick = async () => {
+  try {
+    const r = await api('/api/drive', {world:$('worldSpec').value, start_node:route.start, goal_node:route.goal, mode:+$('mode').value, alternative:route.selected, driver:$('driver').value});
+    drive = r.id; reference = r.reference; running = true; $('pauseBtn').disabled = false; $('pauseBtn').textContent = 'Pause'; tick();
+  } catch (err) { alert(err.message); }
+};
+$('pauseBtn').onclick = () => { running = !running; $('pauseBtn').textContent = running ? 'Pause' : 'Resume'; if (running) tick(); };
+async function tick() {
+  if (!running || !drive) return;
+  const t0 = performance.now();
+  try { driveState = await api(`/api/drive/${drive}?steps=${$('simSpeed').value}`); } catch (err) { running = false; return; }
+  renderDrive(); draw();
+  if (driveState.done) { running = false; $('pauseBtn').disabled = true; return; }
+  setTimeout(tick, Math.max(0, 100 - (performance.now() - t0)));
+}
+function renderDrive() {
+  const s = driveState, i = s.instruction;
+  if (s.map_png) $('mapImg').src = 'data:image/png;base64,' + s.map_png;
+  const kv = [['driver', s.driver], ['time', s.t.toFixed(1) + ' s'], ['speed', (s.v * 2.237).toFixed(0) + ' mph'],
+    ['next', `${i.type} ${i.modifier}`], ['in', i.distance.toFixed(0) + ' m'], ['banner', i.text], ['remaining', (i.remaining / 1000).toFixed(2) + ' km'],
+    ['progress', `${(100 * s.progress / s.route_length).toFixed(0)}%`], ['off path', s.lateral_error.toFixed(2) + ' m'],
+    ['status', s.done ? (s.off_route ? 'left the route' : 'arrived') : 'driving']];
+  if (s.action) kv.push(['model action', `k=${s.action[0].toFixed(4)} a=${s.action[1].toFixed(2)}`]);
+  $('navKv').innerHTML = kv.map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
+  if (s.desire_probs) {
+    $('desireBars').innerHTML = s.desire_names.slice(0, 7).map((n, k) => `<div><span class="n ${n === s.label_desire ? 'lab' : ''}">${n}</span><span class="b" style="width:${Math.round(240 * s.desire_probs[k])}px"></span><span>${(100 * s.desire_probs[k]).toFixed(0)}%</span></div>`).join('');
+  } else {
+    $('desireBars').innerHTML = `<span class="muted">Expert label: <span class="pill">${s.label_desire}</span></span>`;
+  }
+}
+
+// ---------- training tab ----------
+let curveData = null;
+async function refresh() {
+  const st = await api('/api/state');
+  $('rootInfo').textContent = st.root;
+  const runNames = st.runs.filter((r) => r.has_model).map((r) => r.name);
+  const fill = (sel, opts, keepFirst) => { const v = sel.value; sel.innerHTML = (keepFirst ? `<option value="">none</option>` : '') + opts.map((o) => `<option>${o}</option>`).join(''); if ([...sel.options].some((o) => o.value === v)) sel.value = v; };
+  fill($('trInit'), runNames, true); fill($('trTeacher'), runNames, true); fill($('evRun'), runNames, false); fill($('curveRun'), st.runs.map((r) => r.name), false);
+  const drv = $('driver'), dv = drv.value; drv.innerHTML = '<option value="expert">expert</option>' + runNames.map((n) => `<option>${n}</option>`).join(''); if ([...drv.options].some((o) => o.value === dv)) drv.value = dv;
+  $('runs').innerHTML = st.runs.length ? '<table><tr><th>run</th><th>arch</th><th>params</th><th>desire acc</th><th>plan ADE</th><th>closed loop</th><th>onnx</th></tr>' + st.runs.map((r) =>
+    `<tr><td>${r.name}</td><td>${r.arch || ''}</td><td>${r.parameters ? (r.parameters / 1e6).toFixed(2) + 'M' : ''}</td><td>${r.val ? r.val.desire_acc : ''}</td><td>${r.val ? r.val.plan_ade_m + ' m' : ''}</td>` +
+    `<td>${r.eval ? `${Math.round(100 * r.eval.completion_rate)}% done, ${r.eval.lateral_error_mean_m} m` : ''}</td><td>${r.onnx ? '✓' : ''}</td></tr>`).join('') + '</table>' : 'None yet.';
+  $('datasets').innerHTML = st.datasets.length ? '<table><tr><th>name</th><th>worlds</th><th>episodes</th><th>samples</th></tr>' + st.datasets.map((d) => `<tr><td>${d.name}</td><td>${d.worlds}</td><td>${d.episodes}</td><td>${d.samples}</td></tr>`).join('') + '</table>' : 'None yet.';
+  $('jobs').innerHTML = st.jobs.length ? st.jobs.map((j) => `<div style="margin-bottom:8px"><span class="pill">${j.kind}</span> <b>${j.status}</b> <span class="muted">${new Date(j.started * 1000).toLocaleTimeString()}</span>${j.status === 'running' ? ` <button class="ghost" onclick="stopJob('${j.id}')">Stop</button>` : ''}<pre>${j.tail.replace(/</g, '&lt;')}</pre></div>`).join('') : 'None yet.';
+  if ($('curveRun').value) { curveData = await api('/api/metrics/' + $('curveRun').value); drawCurve(); }
+}
+window.stopJob = async (id) => { await api('/api/jobs/stop', {id}); refresh(); };
+$('curveRun').onchange = refresh;
+function drawCurve() {
+  const c = $('curve'), g = c.getContext('2d'); c.width = c.getBoundingClientRect().width * devicePixelRatio; c.height = 220 * devicePixelRatio;
+  g.fillStyle = '#0b0d10'; g.fillRect(0, 0, c.width, c.height);
+  const steps = (curveData || []).filter((r) => r.event === 'step'); if (steps.length < 2) return;
+  const ys = steps.map((r) => r.loss), lo = Math.min(...ys), hi = Math.max(...ys), n = steps.length;
+  g.strokeStyle = '#4f8cff'; g.lineWidth = 2 * devicePixelRatio; g.beginPath();
+  steps.forEach((r, i) => { const x = 10 + (c.width - 20) * i / (n - 1), y = c.height - 20 - (c.height - 40) * (r.loss - lo) / Math.max(hi - lo, 1e-6); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  g.fillStyle = '#8b93a3'; g.font = `${11 * devicePixelRatio}px sans-serif`; g.fillText(`loss ${hi.toFixed(2)} → ${ys[n - 1].toFixed(2)} over ${steps[n - 1].step} steps`, 12, 16 * devicePixelRatio);
+}
+document.querySelectorAll('[data-job]').forEach((b) => b.onclick = async () => {
+  const kind = b.dataset.job; let body;
+  if (kind === 'gen') body = {kind, params:{name:$('genName').value, worlds:$('genWorlds').value, episodes:+$('genEps').value}};
+  if (kind === 'train') body = {kind, params:{name:$('trName').value, arch:$('trArch').value, data:$('trData').value, val:$('trVal').value, epochs:+$('trEpochs').value, lr:+$('trLr').value, max_samples:+$('trMax').value, init:$('trInit').value, teacher:$('trTeacher').value, batch_size:$('trArch').value === 'big' ? 128 : 256}};
+  if (kind === 'eval') body = {kind, params:{run:$('evRun').value, worlds:$('evWorlds').value, trips:+$('evTrips').value}};
+  if (kind === 'export') body = {kind, params:{run:$('evRun').value}};
+  if (kind === 'starter' || kind === 'starter-quick') body = {kind:'starter', params:{quick:kind === 'starter-quick'}};
+  try { await api('/api/jobs', body); refresh(); } catch (err) { alert(err.message); }
+});
+setInterval(() => { if ($('train').classList.contains('on')) refresh(); }, 3000);
+
+resize(); loadWorld(); refresh();
+</script>
+</body>
+</html>
