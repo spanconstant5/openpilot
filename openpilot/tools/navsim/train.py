@@ -165,10 +165,7 @@ def train(cfg: TrainConfig, progress=None) -> dict:
     torch.set_num_threads(cfg.threads)
   out = pathlib.Path(cfg.out)
   out.mkdir(parents=True, exist_ok=True)
-  data = ds.load(list(cfg.data))
-  if cfg.max_samples and len(data['desire']) > cfg.max_samples:
-    keep = rng.choice(len(data['desire']), cfg.max_samples, replace=False)
-    data = {k: v[keep] for k, v in data.items()}
+  data = ds.load(list(cfg.data), cfg.max_samples, rng)
   val = ds.load(list(cfg.val)) if cfg.val else None
 
   model = build_model({'arch': cfg.arch})

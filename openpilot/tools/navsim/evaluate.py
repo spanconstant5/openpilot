@@ -49,7 +49,6 @@ def drive(episode: Episode, driver, model_every: int = 2, max_seconds: float = 6
   out = None
   lat_errors, desire_pairs = [], []
   off_route = stalled = False
-  stopped = 0
   last_progress, last_progress_step = 0.0, 0
   for k in range(steps):
     label_desire, label_curv, label_accel = episode.label()
@@ -61,15 +60,13 @@ def drive(episode: Episode, driver, model_every: int = 2, max_seconds: float = 6
         on_frame(episode, obs, out, (label_desire, label_curv, label_accel))
     curvature, accel = float(out['action'][0]), float(out['action'][1])
     episode.apply(curvature, accel, perturb=False)
+    if episode.expert.done:  # within 3 m of the destination: arrived (stopping there is scored by the speed plan, not here)
+      break
     err = episode.lateral_error()
     lat_errors.append(err)
     if err > OFF_ROUTE_METERS:
       off_route = True
       break
-    if episode.expert.done and episode.car.v < 0.3:
-      stopped += 1
-      if stopped > 20:
-        break
     if episode.expert.s > last_progress + 5.0:
       last_progress, last_progress_step = episode.expert.s, k
     elif k - last_progress_step > STALL_SECONDS * 20:

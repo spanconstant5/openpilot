@@ -26,11 +26,12 @@ class StarterConfig:
   episodes_per_world: int = 12
   big_epochs: int = 3
   big_max_samples: int = 60000
-  small_epochs: int = 12
+  small_epochs: int = 4
   small_max_samples: int = 0
   eval_worlds: int = 5
   eval_trips: int = 4
-  dagger_rounds: int = 1
+  dagger_rounds: int = 2
+  distill: bool = False  # train the small model against the big one too (slower: the teacher runs every step)
   dagger_episodes: int = 8
   dagger_epochs: int = 2
 
@@ -70,8 +71,8 @@ def run_starter(cfg: StarterConfig, log=print) -> dict:
   stage('big', TrainConfig(arch='big', data=tuple(train_dirs), val=val, out=str(runs / 'big'), epochs=cfg.big_epochs, batch_size=128, lr=5e-4,
                            max_samples=cfg.big_max_samples), 'training the big teacher on expert driving')
   stage('small', TrainConfig(arch='small', data=tuple(train_dirs), val=val, out=str(runs / 'small'), epochs=cfg.small_epochs, batch_size=256,
-                             lr=1e-3, max_samples=cfg.small_max_samples, teacher=str(runs / 'big' / 'model.pt')),
-        'training the small model, distilled from the big one')
+                             lr=1e-3, max_samples=cfg.small_max_samples, teacher=str(runs / 'big' / 'model.pt') if cfg.distill else None),
+        'training the small model' + (', distilled from the big one' if cfg.distill else ''))
   big, small = 'big', 'small'
   for r in range(1, cfg.dagger_rounds + 1):
     # DAgger: the small model drives, the expert labels where it goes, both models learn from their mistakes.
@@ -85,7 +86,7 @@ def run_starter(cfg: StarterConfig, log=print) -> dict:
                                    lr=2.5e-4, max_samples=cfg.big_max_samples, init=str(runs / big / 'model.pt')), f'DAgger round {r}: fine-tuning big')
     stage(f'small_r{r}', TrainConfig(arch='small', data=tuple(train_dirs), val=val, out=str(runs / f'small_r{r}'), epochs=cfg.dagger_epochs,
                                      batch_size=256, lr=5e-4, max_samples=cfg.small_max_samples, init=str(runs / small / 'model.pt'),
-                                     teacher=str(runs / f'big_r{r}' / 'model.pt')), f'DAgger round {r}: distilling small')
+                                     teacher=str(runs / f'big_r{r}' / 'model.pt') if cfg.distill else None), f'DAgger round {r}: training small')
     big, small = f'big_r{r}', f'small_r{r}'
   summary['final'] = {'big': big, 'small': small}
 

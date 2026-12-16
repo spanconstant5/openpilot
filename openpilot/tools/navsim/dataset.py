@@ -7,6 +7,7 @@ instructions, nav state, route points, ego) and labels (desire, action and the
 """
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import pathlib
@@ -118,16 +119,37 @@ def generate(spec: DatasetSpec, out_dir: str | os.PathLike, workers: int | None 
   return meta
 
 
-def load(dirs) -> dict[str, np.ndarray]:
-  """Concatenate every shard of one or more dataset folders."""
+def load(dirs, max_samples: int = 0, rng: np.random.Generator | None = None) -> dict[str, np.ndarray]:
+  """Every shard of one or more dataset folders, in one preallocated array per key.
+
+  With ``max_samples``, a uniform random subset is kept shard by shard, so memory holds only the subset.
+  """
   if isinstance(dirs, (str, os.PathLike)):
     dirs = [dirs]
-  parts: dict[str, list] = {k: [] for k in KEYS}
-  for d in dirs:
-    for f in sorted(pathlib.Path(d).glob('shard_*.npz')):
-      with np.load(f) as z:
-        for k in KEYS:
-          parts[k].append(z[k])
-  if not parts['map']:
+  files = [f for d in dirs for f in sorted(pathlib.Path(d).glob('shard_*.npz'))]
+  if not files:
     raise FileNotFoundError(f'no shards in {dirs}')
-  return {k: np.concatenate(v) for k, v in parts.items()}
+  sizes = []
+  for f in files:
+    with np.load(f) as z:
+      sizes.append(len(z['desire']))
+  total = sum(sizes)
+  picks = None
+  if max_samples and total > max_samples:
+    rng = rng or np.random.default_rng(0)
+    chosen = np.sort(rng.choice(total, max_samples, replace=False))
+    edges = np.cumsum([0] + sizes)
+    picks = [chosen[(chosen >= a) & (chosen < b)] - a for a, b in itertools.pairwise(edges)]
+    total = max_samples
+  out: dict[str, np.ndarray] = {}
+  pos = 0
+  for i, f in enumerate(files):
+    with np.load(f) as z:
+      n = sizes[i] if picks is None else len(picks[i])
+      for k in KEYS:
+        arr = z[k] if picks is None else z[k][picks[i]]
+        if k not in out:
+          out[k] = np.empty((total,) + arr.shape[1:], dtype=arr.dtype)
+        out[k][pos:pos + n] = arr
+      pos += n
+  return out

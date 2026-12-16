@@ -39,9 +39,21 @@ INPUT_NAMES = ['map', 'nav_instructions', 'nav_state', 'route_points', 'ego']
 OUTPUT_NAMES = ['nav_features', 'desire_logits', 'plan_pos', 'plan_log_std', 'plan_vel', 'action']
 
 
+def route_norm(route_points: torch.Tensor) -> torch.Tensor:
+  """x / 50 and asinh(y): keeps meter-level lateral offsets visible (1 m -> 0.88) while a turn 100 m out stays O(5).
+
+  The car's offset and heading relative to the route are what closed-loop control needs, so they must not be
+  scaled into the noise next to the one-hot inputs.
+  """
+  pts = route_points.float()
+  y = pts[..., 1]
+  asinh_y = torch.sign(y) * torch.log(y.abs() + torch.sqrt(y * y + 1.0))  # asinh, spelled out because ONNX opset 17 lacks it
+  return torch.stack([pts[..., 0] / 50.0, asinh_y], dim=-1)
+
+
 def _vector_inputs(batch: dict[str, torch.Tensor]) -> torch.Tensor:
   return torch.cat([batch['nav_instructions'].float(), batch['nav_state'].float(),
-                    batch['route_points'].float().flatten(1) / 100.0, batch['ego'].float()], dim=1)
+                    route_norm(batch['route_points']).flatten(1), batch['ego'].float()], dim=1)
 
 
 VECTOR_LEN = NAV_INSTRUCTION_LEN + NAV_STATE_LEN + ROUTE_POINTS * 2 + EGO_LEN
@@ -129,7 +141,7 @@ class NavNetBig(nn.Module):
   def features(self, batch):
     m = batch['map'].float() / 255.0
     map_feat = self.map_out(self.trunk(self.stem(m)))
-    pts = batch['route_points'].float() / 100.0
+    pts = route_norm(batch['route_points'])
     tokens = self.point_in(torch.cat([pts, self.point_index.expand(pts.shape[0], -1, -1)], dim=2))
     instr = self.instr_in(torch.cat([batch['nav_instructions'].float(), batch['nav_state'].float(), batch['ego'].float()], dim=1))
     seq = self.encoder(torch.cat([instr[:, None], tokens], dim=1))
