@@ -167,6 +167,11 @@ class CarState(CarStateBase):
     self.tss3_acc_faulted |= self.tss3_request_loss_frames * DT_CTRL >= 1.0
     ret.accFaulted = self.tss3_acc_faulted
 
+    if Bus.chassis in can_parsers:
+      bsm = can_parsers[Bus.chassis].vl["BSM"]
+      ret.leftBlindspot = bool(bsm["L_ADJACENT"] or bsm["L_APPROACHING"])
+      ret.rightBlindspot = bool(bsm["R_ADJACENT"] or bsm["R_APPROACHING"])
+
     button_events = []
     switch = cp.vl["CRUISE_BUTTONS"]
     previous_button = self.tss3_cruise_button
@@ -544,12 +549,15 @@ class CarState(CarStateBase):
         ("CONTROL_REQUEST", 40), ("CRUISE_DISPLAY", 1), ("CRUISE_STATUS", 1),
         ("LKAS_HUD", 1), ("PCS_HUD", 5), ("RSA1", math.nan),
       ]
-      return {
+      parsers = {
         Bus.pt: CANParser(DBC[CP.carFingerprint][Bus.pt], pt_messages, pt_bus),
         Bus.cam: CANParser(DBC[CP.carFingerprint][Bus.pt], cam_messages, TSS3_SOURCE_BUS),
         Bus.loopback: CANParser(DBC[CP.carFingerprint][Bus.pt], [("CONTROL_REQUEST", float('nan'))], pt_bus + 192),
         Bus.adas: CANParser(DBC[CP.carFingerprint][Bus.pt], [("SIGNER_REQUEST", float('nan'))], pt_bus + 192),
       }
+      if CP.carFingerprint == CAR.TOYOTA_COROLLA_TSS3 and CP.flags & ToyotaFlags.HAS_BSM:
+        parsers[Bus.chassis] = CANParser(DBC[CP.carFingerprint][Bus.pt], [("BSM", float('nan'))], TSS3_CHASSIS_BUS)
+      return parsers
 
     pt_messages = [
       ("BLINKERS_STATE", float('nan')),

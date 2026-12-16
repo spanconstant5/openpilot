@@ -173,6 +173,10 @@ class CarInterface(CarInterfaceBase):
     # Detect flipped signals and enable for C-HR and others
     if 0x3F6 in fingerprint[0] and ret.flags & ToyotaFlags.TSS2:
       ret.flags |= ToyotaFlags.HAS_BSM.value
+    # On the Corolla, 0x3F6 comes from the BSM ECU on the chassis wire (bus 0). It is sent about once a
+    # second while nothing is in range, so fingerprinting can miss it: always parse it, with no timeout.
+    if candidate == CAR.TOYOTA_COROLLA_TSS3:
+      ret.flags |= ToyotaFlags.HAS_BSM.value
 
     ret.radarUnavailable = Bus.radar not in DBC[candidate]
     if candidate == CAR.TOYOTA_CAMRY:
