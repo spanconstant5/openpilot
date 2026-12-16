@@ -124,6 +124,11 @@ class CarInterface(CarInterfaceBase):
         ret.flags & ToyotaFlags.TSS3):
       ret.flags |= ToyotaFlags.HAS_BSM.value
       ret.enableBsm = True
+    # On the Corolla, 0x3F6 comes from the BSM ECU on the chassis wire (bus 0). It is sent about once a
+    # second while nothing is in range, so fingerprinting can miss it: always parse it, with no timeout.
+    if candidate == CAR.TOYOTA_COROLLA_TSS3:
+      ret.flags |= ToyotaFlags.HAS_BSM.value
+      ret.enableBsm = True
 
     # No radar dbc for cars without DSU which are not TSS 2.0
     # TODO: make an adas dbc file for dsu-less models
