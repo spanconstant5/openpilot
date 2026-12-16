@@ -60,6 +60,11 @@ class DeveloperLayoutMici(NavWidget):
                   "logs are retained with hard links, normally not a second physical copy. While enabled, use " +
                   "http://<comma-ip>:8089 from the same private network. Logs and video may contain sensitive data."
     )
+    self._panda_auto_recovery_toggle = BigParamControl(
+      "panda communication\nauto-recovery", "PandaAutoRecoveryEnabled",
+      description="Experimental passive 1 Hz health watchdog. After repeated failure it waits until openpilot is disengaged " +
+                  "and car/GPS speed confirms a stop, then resets Panda communications without rebooting or automatically re-engaging."
+    )
     self._debug_mode_toggle = BigParamControl("ui debug mode", "ShowDebugInfo",
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked),
                                                                                gui_app.set_show_fps(checked)))
@@ -72,6 +77,7 @@ class DeveloperLayoutMici(NavWidget):
       self._long_maneuver_toggle,
       self._alpha_long_toggle,
       self._diagnostic_archive_toggle,
+      self._panda_auto_recovery_toggle,
       self._debug_mode_toggle,
     ], snap_items=False)
 
@@ -83,6 +89,7 @@ class DeveloperLayoutMici(NavWidget):
       ("LongitudinalManeuverMode", self._long_maneuver_toggle),
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
       ("DiagnosticArchiveEnabled", self._diagnostic_archive_toggle),
+      ("PandaAutoRecoveryEnabled", self._panda_auto_recovery_toggle),
       ("ShowDebugInfo", self._debug_mode_toggle),
     )
     onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle)
