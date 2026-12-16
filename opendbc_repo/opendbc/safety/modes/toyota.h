@@ -166,7 +166,7 @@ static void toyota_rx_hook(const CANPacket_t *msg) {
       for (uint8_t i = 0U; i < TOYOTA_TSS3_08A_LEN; i++) {
         toyota_tss3_stock_08a[toyota_tss3_stock_08a_idx][i] = msg->data[i];
       }
-      toyota_tss3_stock_08a_last_ts = microsecond_timer_get();
+      toyota_tss3_stock_08a_last_ts = safety_ts;
       toyota_tss3_stock_08a_ts[toyota_tss3_stock_08a_idx] = toyota_tss3_stock_08a_last_ts;
       toyota_tss3_stock_08a_idx = (toyota_tss3_stock_08a_idx + 1U) % TOYOTA_TSS3_STOCK_08A_HISTORY;
       if (toyota_tss3_stock_08a_cnt < TOYOTA_TSS3_STOCK_08A_HISTORY) {
@@ -413,7 +413,8 @@ static bool toyota_tss3_publish_approved(const CANPacket_t *msg, uint32_t now) {
 
 static bool toyota_tss3_tx_hook(const CANPacket_t *msg, const LongitudinalLimits long_limits) {
   bool tx = true;
-  const uint32_t now = microsecond_timer_get();
+  // the time the hook was called: both safety copies must see the same time
+  const uint32_t now = safety_ts;
 
   // signer admin: arm or release openpilot's CONTROL_REQUEST
   if (msg_matches(msg, 0x777U, 1U)) {
@@ -652,7 +653,7 @@ static bool toyota_fwd_hook(int bus_num, int addr) {
   // block the FRC's CONTROL_REQUEST while openpilot sends it, forward it again if openpilot stops
   bool block = false;
   if (toyota_tss3_08a_active && (bus_num == 2) && (addr == 0x8A)) {
-    if (safety_get_ts_elapsed(microsecond_timer_get(), toyota_tss3_08a_last_tx_ts) > TOYOTA_TSS3_08A_TIMEOUT_US) {
+    if (safety_get_ts_elapsed(safety_ts, toyota_tss3_08a_last_tx_ts) > TOYOTA_TSS3_08A_TIMEOUT_US) {
       toyota_tss3_08a_active = false;
     } else {
       block = true;

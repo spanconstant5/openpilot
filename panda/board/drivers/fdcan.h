@@ -34,6 +34,94 @@ void can_clear_send(FDCAN_GlobalTypeDef *FDCANx, uint8_t can_number) {
   }
 }
 
+// ***************** Same-ID TX contention *****************
+// Arbitration cannot separate two nodes that transmit the same standard CAN
+// ID on one bus. Both reach the data field, the node sending a recessive bit
+// reads dominant (bit error), and automatic retransmission restarts both in
+// lockstep, adding 8 to each TEC per round until one goes error passive or
+// bus off. This happens when openpilot publishes a message on a bus where the
+// stock sender of the same ID is still connected (e.g. a harness that leaves
+// the stock camera on the same wire as the ECU openpilot addresses).
+//
+// When our pending frame takes a bit error and another node sent that ID on
+// this bus within the last ~131-262 ms, drop our frame rather than retry it,
+// so the other sender's retry goes through alone. Transmit cancellation is
+// not intended for TX FIFO mode, so the frame is dropped the same way as the
+// existing ACK-error path: by resetting the core (the TX FIFO is cleared).
+#define CAN_BIT1_ERROR 4U
+#define CAN_BIT0_ERROR 5U
+#define CAN_CONTEST_EPOCH_SHIFT 17U      // 2^17 us = ~131 ms per window
+#define CAN_CONTEST_WORDS 64U            // 2048 standard IDs / 32 bits
+#define CAN_CONTEST_RESET_MIN_US 50000U  // at most 20 contention resets/s per core
+
+typedef struct {
+  uint32_t epoch;
+  uint32_t seen[2][CAN_CONTEST_WORDS];  // standard IDs received, by window parity
+  uint32_t last_reset;
+} can_contest_t;
+
+static can_contest_t can_contest[PANDA_CAN_CNT];
+
+static void can_contest_rotate(can_contest_t *c, uint32_t now) {
+  uint32_t epoch = now >> CAN_CONTEST_EPOCH_SHIFT;
+  if (epoch != c->epoch) {
+    // a gap of more than one window (or a timer wrap) makes both windows stale
+    bool clear_both = (epoch - c->epoch) != 1U;
+    for (uint32_t i = 0U; i < CAN_CONTEST_WORDS; i++) {
+      c->seen[epoch & 1U][i] = 0U;
+      if (clear_both) {
+        c->seen[(epoch + 1U) & 1U][i] = 0U;
+      }
+    }
+    c->epoch = epoch;
+  }
+}
+
+static void can_contest_note_rx(uint8_t can_number, const CANPacket_t *msg) {
+  if (msg->extended == 0U) {
+    can_contest_t *c = &can_contest[can_number];
+    can_contest_rotate(c, microsecond_timer_get());
+    c->seen[c->epoch & 1U][(msg->addr >> 5U) & 0x3FU] |= (1UL << (msg->addr & 0x1FU));
+  }
+}
+
+static bool can_contest_seen(uint8_t can_number, uint32_t addr) {
+  can_contest_t *c = &can_contest[can_number];
+  can_contest_rotate(c, microsecond_timer_get());
+  uint32_t word = (addr >> 5U) & 0x3FU;
+  uint32_t bit = 1UL << (addr & 0x1FU);
+  return ((c->seen[0][word] | c->seen[1][word]) & bit) != 0U;
+}
+
+static void can_contest_check(FDCAN_GlobalTypeDef *FDCANx, uint8_t can_number) {
+  uint8_t lec = can_health[can_number].last_error;
+  uint8_t dlec = can_health[can_number].last_data_error;
+  bool own_bit_error = (lec == CAN_BIT1_ERROR) || (lec == CAN_BIT0_ERROR) ||
+                       (dlec == CAN_BIT1_ERROR) || (dlec == CAN_BIT0_ERROR);
+  if (own_bit_error) {
+    uint32_t TxFIFOSA = FDCAN_START_ADDRESS + (can_number * FDCAN_OFFSET) + (FDCAN_RX_FIFO_0_EL_CNT * FDCAN_RX_FIFO_0_EL_SIZE);
+    bool contested = false;
+    for (uint32_t i = 0U; i < FDCAN_TX_FIFO_EL_CNT; i++) {
+      if ((FDCANx->TXBRP & (1UL << i)) != 0U) {
+        const canfd_fifo *fifo = (const canfd_fifo *)(TxFIFOSA + (i * FDCAN_TX_FIFO_EL_SIZE));
+        uint32_t header0 = fifo->header[0];
+        if ((((header0 >> 30) & 0x1U) == 0U) && can_contest_seen(can_number, (header0 >> 18) & 0x7FFU)) {
+          contested = true;
+        }
+      }
+    }
+
+    can_contest_t *c = &can_contest[can_number];
+    uint32_t now = microsecond_timer_get();
+    if (contested && (get_ts_elapsed(now, c->last_reset) > CAN_CONTEST_RESET_MIN_US)) {
+      can_health[can_number].can_core_reset_cnt += 1U;
+      can_health[can_number].total_tx_lost_cnt += (FDCAN_TX_FIFO_EL_CNT - (FDCANx->TXFQS & FDCAN_TXFQS_TFFL));
+      llcan_clear_send(FDCANx);
+      c->last_reset = now;
+    }
+  }
+}
+
 void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
   uint8_t can_irq_number[PANDA_CAN_CNT][2] = {
     { FDCAN1_IT0_IRQn, FDCAN1_IT1_IRQn },
@@ -80,6 +168,9 @@ void update_can_health_pkt(uint8_t can_number, uint32_t ir_reg) {
     if ((((can_health[can_number].last_error == CAN_ACK_ERROR) || (can_health[can_number].last_data_error == CAN_ACK_ERROR)) && (can_health[can_number].transmit_error_cnt > 127U)) ||
      ((ir_reg & FDCAN_IR_BO) != 0U)) {
       can_clear_send(FDCANx, can_number);
+    } else {
+      // 3. our frame collided with another sender of the same ID
+      can_contest_check(FDCANx, can_number);
     }
   }
 }
@@ -195,6 +286,7 @@ static void can_rx(uint8_t can_number) {
       WORD_TO_BYTE_ARRAY(&to_push.data[i*4U], fifo->data_word[i]);
     }
     can_set_checksum(&to_push);
+    can_contest_note_rx(can_number, &to_push);
 
     // forwarding
     mpu_safety_open();

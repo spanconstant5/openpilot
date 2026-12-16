@@ -937,6 +937,23 @@ class TestToyotaTss3SafetyBus2Rx(common.SafetyTestBase):
         msg[0].fd = 1
         self.assertEqual(self._tx(msg), allowed)
 
+  def test_same_time(self):
+    # on the panda the timer advances between the B and A runs of a hook: every TSS3 timestamp
+    # must come from the hook's call time, or the copies differ and the tick flags a redundancy fault
+    request = build_host_application(stock=TSS3_FRC_08A)
+    self.safety.set_timer(1_000_000)
+    self.safety.set_timer_step(1)
+    self.assertTrue(self._rx(libsafety_py.make_CANPacket(0x08A, 2, TSS3_FRC_08A)))
+    self.assertTrue(self._tx(Tss3SafetyHelpers._admin_msg(True)))
+    self.assertTrue(all(self._tx(libsafety_py.make_CANPacket(address, frame_bus, dat))
+                        for address, dat, frame_bus in build_signer_requests(1, request, 2)))
+    msg = libsafety_py.make_CANPacket(0x08A, 2, request + TSS3_TRAILER)
+    msg[0].fd = 1
+    self.assertTrue(self._tx(msg))
+    self.assertEqual(self.safety.safety_fwd_hook(2, 0x08A), -1)
+    self.safety.safety_tick()
+    self.assertFalse(self.safety.safety_redundancy_fault)
+
 
 if __name__ == "__main__":
   unittest.main()
