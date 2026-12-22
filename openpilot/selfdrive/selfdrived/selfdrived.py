@@ -53,6 +53,10 @@ TurnDirection = custom.ModelDataV2SP.TurnDirection
 
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
 
+# Turning the car off drops the sensors and then the CAN bus while MADS is still paused, which counts as engaged.
+# In Park there is nothing to take over, so skip these alarms. The events stay, so they still disengage and block entry.
+PARK_MUTED_ALERTS = {f"{e}/{ET.IMMEDIATE_DISABLE}" for e in ("canError", "canBusMissing", "vehicleSensorsInvalid")}
+
 
 class SelfdriveD:
   def __init__(self, CP=None, CP_SP=None):
@@ -595,6 +599,9 @@ class SelfdriveD:
 
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
     alerts_sp = self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args)
+
+    if CS.gearShifter == car.CarState.GearShifter.park:
+      alerts = [a for a in alerts if a.alert_type not in PARK_MUTED_ALERTS]
 
     self.AM.add_many(self.sm.frame, alerts + alerts_sp)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
