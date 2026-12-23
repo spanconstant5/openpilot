@@ -4,6 +4,8 @@ Notes on the CAN messages used by Toyota Safety Sense 3.0 (TSS3), and how they d
 
 **The short version:** on TSS2, steering, gas/brake and emergency braking each have their own message. On TSS3 they share one 32-byte signed message, `0x08A`. None of the TSS2 command messages exist, so a TSS2 port cannot be adapted by changing a few IDs.
 
+> **Disclaimer:** the measurements here come from one car, my 2025 Corolla Hybrid. So far we are finding that the signals are most likely the same on other TSS3 cars, but that is not confirmed for every model. Check them against your own car before relying on them.
+
 ## What changed
 
 | | TSS2 | TSS3 |
